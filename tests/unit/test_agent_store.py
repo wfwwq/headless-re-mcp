@@ -158,6 +158,9 @@ def test_tool_call_identity_is_run_scoped_and_arguments_are_redacted(tmp_path: P
     )
 
 
+# 620 fsync-bound inserts take well over a minute on a loaded Windows runner.
+# The default 120s ceiling killed the xdist worker instead of failing the test.
+@pytest.mark.timeout(300)
 def test_the_message_window_keeps_the_recent_end_of_a_long_thread(tmp_path: Path) -> None:
     """A capped history has to be the latest messages, not the earliest.
 
