@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from "react";
-import type { ApprovalMode } from "../agent/autonomy";
+import type { ApprovalGrants, ApprovalMode, ApprovalState } from "../agent/autonomy";
 import { api } from "../api/client";
 import { ApprovalModeOptions } from "./ApprovalModeControl";
 
@@ -23,14 +23,18 @@ type SetupStatus = {
 type Persona = { id: string; title: string; builtin?: boolean; current?: boolean; bytes?: number };
 type PersonasResponse = { ok?: boolean; current?: string; personas?: Persona[] };
 
+const NO_GRANTS: ApprovalGrants = { tools: 0, effects: [], unattended: false };
+
 export function SettingsModal({
   onClose,
-  approvalMode = "request",
+  approvalState = "request",
+  approvalGrants = NO_GRANTS,
   approvalBusy = false,
   onApprovalModeChange,
 }: {
   onClose: () => void;
-  approvalMode?: ApprovalMode;
+  approvalState?: ApprovalState;
+  approvalGrants?: ApprovalGrants;
   approvalBusy?: boolean;
   onApprovalModeChange?: (mode: ApprovalMode) => void;
 }) {
@@ -242,9 +246,16 @@ export function SettingsModal({
         <button disabled={busy} type="submit">保存 IDA 路径</button>
       </form>
       <h3 className="modal-sub">工具权限</h3>
-      <p className="hint">只读工具本来就会自动跑。对话框右侧也可以切换这两档。没有「帮我批准」中间档。</p>
+      <p className="hint">
+        只读工具本来就会自动跑。没有「帮我批准」中间档；配置文件里的自定义放行会如实显示出来，选任一档都会覆盖它。
+      </p>
       <div className="approval-mode-settings">
-        <ApprovalModeOptions mode={approvalMode} busy={approvalBusy} onSelect={(mode) => onApprovalModeChange?.(mode)} />
+        <ApprovalModeOptions
+          state={approvalState}
+          grants={approvalGrants}
+          busy={approvalBusy}
+          onSelect={(mode) => onApprovalModeChange?.(mode)}
+        />
       </div>
     </section>
   </div>;

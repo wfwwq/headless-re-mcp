@@ -62,11 +62,15 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
   const frameUrlRef = useRef<string | null>(null);
   const capturingRef = useRef(false);
   const windowsRef = useRef<DesktopWindow[]>([]);
+  // See Inspector: a response for the previous session must not paint here.
+  const sessionRef = useRef(sessionId);
+  sessionRef.current = sessionId;
 
   const loadSnapshot = useCallback(async () => {
     if (!sessionId) { setSnapshot(null); return; }
     try {
     const result = await api<DesktopEnvelope>(`/api/sessions/${encodeURIComponent(sessionId)}/virtual-desktop`);
+    if (sessionRef.current !== sessionId) return;
     if (!result.ok || !result.data) {
       setSnapshot(null);
       const gone = isSessionGone(result.error);
@@ -86,6 +90,7 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
       setDegraded({ reason: "empty_capture", backend: null });
     }
     } catch (reason) {
+      if (sessionRef.current !== sessionId) return;
       setSnapshot(null);
       setError(stripErrorPrefix(String(reason)));
     }
@@ -107,6 +112,7 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
     capturingRef.current = true;
     try {
       const frame = await apiFrame(`/api/sessions/${encodeURIComponent(sessionId)}/virtual-desktop/frame?hwnd=${selectedHwnd}`);
+      if (sessionRef.current !== sessionId) return;
       const next = URL.createObjectURL(frame.blob);
       if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current);
       frameUrlRef.current = next;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RunEvent } from "../agent/state";
 import { api, apiBlob } from "../api/client";
 import type { WorkspaceProfile } from "../lib/inspectorSurface";
@@ -51,11 +51,17 @@ function MonitorPanel({
   const [data, setData] = useState<MonitorData | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Responses for the session that was selected when the request started must
+  // not be painted after a switch: a slow monitor for sample A would overwrite
+  // sample B's panel.
+  const sessionRef = useRef(sessionId);
+  sessionRef.current = sessionId;
 
-  const load = useCallback(async () => {
-    if (!sessionId) { setData(null); setError(null); return; }
+  const load = useCallback(async (): Promise<MonitorData | null> => {
+    if (!sessionId) { setData(null); setError(null); return null; }
     try {
       const result = await api<Envelope<MonitorData>>(`/api/sessions/${encodeURIComponent(sessionId)}/monitor`);
+      if (sessionRef.current !== sessionId) return null;
       const payload = result.data ?? null;
       setData(payload);
       if (result.ok === false || payload?.ok === false) {
@@ -63,34 +69,25 @@ function MonitorPanel({
         const gone = isSessionGone(payload?.error, message);
         setError(gone ? inspectorDisconnectedHint() : (message || "监控不可用"));
         if (gone) onSessionMissing?.(sessionId);
-        return;
+        return payload;
       }
       setError(null);
+      return payload;
     } catch (reason) {
-      setError(String(reason));
+      if (sessionRef.current === sessionId) setError(String(reason));
+      return null;
     }
   }, [onSessionMissing, sessionId]);
 
   useEffect(() => {
-    void load();
-    if (!sessionId) return undefined;
     let cancelled = false;
     void (async () => {
+      const payload = await load();
+      if (cancelled || !payload || !sessionId) return;
+      const target = payload.session?.target;
+      const state = payload.session?.state;
+      if (!peLive || dormant || (target && target !== "pe") || (state && !isSessionLive(state))) return;
       try {
-        const result = await api<Envelope<MonitorData>>(`/api/sessions/${encodeURIComponent(sessionId)}/monitor`);
-        if (cancelled) return;
-        const payload = result.data ?? null;
-        setData(payload);
-        if (result.ok === false || payload?.ok === false) {
-          const message = payload?.error?.message ?? "";
-          const gone = isSessionGone(payload?.error, message);
-          setError(gone ? inspectorDisconnectedHint() : (message || "监控不可用"));
-          if (gone) onSessionMissing?.(sessionId);
-          return;
-        }
-        const target = payload?.session?.target;
-        const state = payload?.session?.state;
-        if (!peLive || dormant || (target && target !== "pe") || (state && !isSessionLive(state))) return;
         await api(`/api/sessions/${encodeURIComponent(sessionId)}/dynamic/open`, { method: "POST", body: JSON.stringify({}) });
       } catch {
         /* APK/web sessions have no x64dbg */

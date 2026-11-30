@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { readApprovalMode, type ApprovalMode, type AutonomyResponse } from "../agent/autonomy";
+import { readApproval, type ApprovalMode, type ApprovalView, type AutonomyResponse } from "../agent/autonomy";
 import { initialState, reducer, type Message, type RunEvent, type Thread } from "../agent/state";
 import type { LostSample } from "../components/SessionReconnect";
 import { api, bootstrapToken, streamEvents } from "../api/client";
@@ -20,8 +20,6 @@ type PickFileResponse = {
 type LastKnownResponse = { ok?: boolean; data?: { live?: boolean; binary?: string } };
 type UncleanResponse = { ok?: boolean; data?: { sessions?: { id?: string; binary?: string }[] } };
 
-export type StudioNav = "sessions" | "threads";
-
 export function useWorkbench() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const [sessions, setSessions] = useState<Session[]>([]);
@@ -33,7 +31,6 @@ export function useWorkbench() {
   const [draft, setDraft] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mcpOpen, setMcpOpen] = useState(false);
-  const [nav, setNav] = useState<StudioNav>("sessions");
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [workspaceProfile, setWorkspaceProfile] = useState<WorkspaceProfile | null>(() => {
     const stored = typeof window !== "undefined" ? window.localStorage.getItem("headless_ws_profile") : null;
@@ -54,10 +51,16 @@ export function useWorkbench() {
   lostRef.current = lost;
 
   const [personaTitle, setPersonaTitle] = useState("");
-  const [approvalMode, setApprovalMode] = useState<ApprovalMode>("request");
+  const [approval, setApproval] = useState<ApprovalView>({
+    state: "request",
+    grants: { tools: 0, effects: [], unattended: false },
+  });
   const [approvalBusy, setApprovalBusy] = useState(false);
+  const [deciding, setDeciding] = useState<string | null>(null);
   const approvalsRef = useRef(state.approvals);
   approvalsRef.current = state.approvals;
+  const approvalRef = useRef(approval);
+  approvalRef.current = approval;
 
   const loadThreads = useCallback(async () => {
     const result = await api<ThreadsResponse>("/api/agent/threads");
@@ -101,6 +104,10 @@ export function useWorkbench() {
         await new Promise((resolve) => setTimeout(resolve, 400 * (retries + 1)));
       }
     }
+    // A thread switch aborts this stream. Everything below writes into the
+    // shared reducer, so an aborted run must not stamp its end state onto the
+    // thread the operator just moved to.
+    if (controller.signal.aborted) return;
     dispatch({ type: "connected", value: false });
     window.history.replaceState({ ...(window.history.state ?? {}), activeRun: null, runSeq: cursorRef.current }, "");
     dispatch({ type: "stream_ended", runId });
@@ -125,7 +132,7 @@ export function useWorkbench() {
           })
           .catch(() => undefined);
         await api<AutonomyResponse>("/api/agent/autonomy")
-          .then((listed) => setApprovalMode(readApprovalMode(listed)))
+          .then((listed) => setApproval(readApproval(listed)))
           .catch(() => undefined);
         const threads = threadResult.threads;
         if (cancelled) return;
@@ -182,35 +189,51 @@ export function useWorkbench() {
   }, []);
 
   const selectThread = async (id: string) => {
-    const result = await api<ThreadResponse>(`/api/agent/threads/${encodeURIComponent(id)}`);
-    dispatch({ type: "select", threadId: id, messages: result.messages, events: result.events ?? [] });
-    const bound = result.thread.session_id ?? "";
-    let listed = sessionsRef.current;
-    if (bound && !listed.some((session) => session.id === bound)) {
-      listed = await loadSessions();
-    }
-    if (bound && !listed.some((session) => session.id === bound)) {
+    // The previous run streams into the shared reducer; switching threads
+    // without stopping it mixed run A's deltas and approvals into thread B and
+    // cleared activeRun, so the run could no longer even be cancelled.
+    abortRef.current?.abort();
+    try {
+      const result = await api<ThreadResponse>(`/api/agent/threads/${encodeURIComponent(id)}`);
+      dispatch({ type: "select", threadId: id, messages: result.messages, events: result.events ?? [] });
+      const bound = result.thread.session_id ?? "";
+      let listed = sessionsRef.current;
+      if (bound && !listed.some((session) => session.id === bound)) {
+        listed = await loadSessions();
+      }
+      if (bound && !listed.some((session) => session.id === bound)) {
+        setSessionId(bound);
+        await markLost(bound, id);
+        return;
+      }
+      setLost(null);
+      lostRef.current = null;
       setSessionId(bound);
-      await markLost(bound, id);
-      return;
+    } catch (reason) {
+      dispatch({ type: "error", message: String(reason) });
     }
-    setLost(null);
-    lostRef.current = null;
-    setSessionId(bound);
   };
 
   const createThread = async () => {
-    const result = await api<{ thread: Thread }>("/api/agent/threads", {
-      method: "POST",
-      body: JSON.stringify({ title: "分析对话", session_id: lost ? null : (sessionId || null) }),
-    });
-    await loadThreads();
-    await selectThread(result.thread.id);
-    setNav("threads");
+    try {
+      const result = await api<{ thread: Thread }>("/api/agent/threads", {
+        method: "POST",
+        body: JSON.stringify({ title: "分析对话", session_id: lost ? null : (sessionId || null) }),
+      });
+      await loadThreads();
+      await selectThread(result.thread.id);
+    } catch (reason) {
+      dispatch({ type: "error", message: String(reason) });
+    }
   };
 
   const removeThread = async (id: string) => {
-    await api(`/api/agent/threads/${encodeURIComponent(id)}`, { method: "DELETE" });
+    try {
+      await api(`/api/agent/threads/${encodeURIComponent(id)}`, { method: "DELETE" });
+    } catch (reason) {
+      dispatch({ type: "error", message: String(reason) });
+      return;
+    }
     const remaining = (Array.isArray(state.threads) ? state.threads : []).filter((thread) => thread.id !== id);
     dispatch({ type: "threads", threads: remaining });
     if (state.selectedThread !== id) return;
@@ -219,6 +242,7 @@ export function useWorkbench() {
       await selectThread(next.id);
       return;
     }
+    abortRef.current?.abort();
     dispatch({ type: "select", threadId: null, messages: [] });
     setLost(null);
     lostRef.current = null;
@@ -229,56 +253,84 @@ export function useWorkbench() {
     if (!draft.trim()) return;
     let selected = state.selectedThread;
     if (!selected) {
-      const created = await api<{ thread: Thread }>("/api/agent/threads", {
-        method: "POST",
-        body: JSON.stringify({ title: draft.slice(0, 60), session_id: lost ? null : (sessionId || null) }),
-      });
-      selected = created.thread.id;
-      await loadThreads();
-      dispatch({ type: "select", threadId: selected, messages: [] });
+      try {
+        const created = await api<{ thread: Thread }>("/api/agent/threads", {
+          method: "POST",
+          body: JSON.stringify({ title: draft.slice(0, 60), session_id: lost ? null : (sessionId || null) }),
+        });
+        selected = created.thread.id;
+        await loadThreads();
+        dispatch({ type: "select", threadId: selected, messages: [] });
+      } catch (reason) {
+        dispatch({ type: "error", message: String(reason) });
+        return;
+      }
     }
     const text = draft;
+    // Clear only once the run is accepted: clearing first meant a failed POST
+    // lost what the operator typed and reported nothing.
     setDraft("");
-    const result = await api<{ run_id: string }>("/api/agent/runs", {
-      method: "POST",
-      body: JSON.stringify({ thread_id: selected, message: text }),
-    });
-    window.history.replaceState({ ...(window.history.state ?? {}), activeRun: result.run_id, runSeq: 0 }, "");
-    dispatch({ type: "run", runId: result.run_id, userMessage: text });
-    void consume(result.run_id);
+    try {
+      const result = await api<{ run_id: string }>("/api/agent/runs", {
+        method: "POST",
+        body: JSON.stringify({ thread_id: selected, message: text }),
+      });
+      window.history.replaceState({ ...(window.history.state ?? {}), activeRun: result.run_id, runSeq: 0 }, "");
+      dispatch({ type: "run", runId: result.run_id, userMessage: text });
+      void consume(result.run_id);
+    } catch (reason) {
+      setDraft((current) => current || text);
+      dispatch({ type: "error", message: String(reason) });
+    }
   };
 
   const cancelRun = async () => {
     if (!state.activeRun) return;
-    await api(`/api/agent/runs/${state.activeRun}/cancel`, { method: "POST" });
+    try {
+      await api(`/api/agent/runs/${state.activeRun}/cancel`, { method: "POST" });
+    } catch (reason) {
+      dispatch({ type: "error", message: String(reason) });
+    }
   };
 
   const decide = async (toolCallId: string, argsHash: string, approved: boolean, remember?: "tool" | "effect") => {
     if (!state.activeRun) return;
-    const result = await api<AutonomyResponse>(
-      `/api/agent/runs/${state.activeRun}/tool-calls/${toolCallId}/${approved ? "approve" : "reject"}`,
-      { method: "POST", body: JSON.stringify({ args_sha256: argsHash, remember }) },
-    );
-    if (result.policy) setApprovalMode(readApprovalMode(result));
-    dispatch({ type: "approval_done", toolCallId });
+    if (deciding === toolCallId) return;
+    setDeciding(toolCallId);
+    try {
+      const result = await api<AutonomyResponse>(
+        `/api/agent/runs/${state.activeRun}/tool-calls/${toolCallId}/${approved ? "approve" : "reject"}`,
+        { method: "POST", body: JSON.stringify({ args_sha256: argsHash, remember }) },
+      );
+      if (result.policy) setApproval(readApproval(result));
+      dispatch({ type: "approval_done", toolCallId });
+    } catch (reason) {
+      dispatch({ type: "error", message: String(reason) });
+    } finally {
+      setDeciding(null);
+    }
   };
 
   const changeApprovalMode = async (mode: ApprovalMode) => {
     if (approvalBusy) return;
-    const previous = approvalMode;
-    setApprovalMode(mode);
+    // "custom" is not one of the two switches, so picking a switch from it is
+    // a real change (it clears the grants). Re-picking the switch that is
+    // already active is not, and must not silently rewrite the policy.
+    if (approval.state === mode) return;
+    const previous = approvalRef.current;
+    setApproval({ ...previous, state: mode });
     setApprovalBusy(true);
     dispatch({ type: "error", message: null });
     try {
       const listed = await api<AutonomyResponse>("/api/agent/autonomy", { method: "PUT", body: JSON.stringify({ mode }) });
-      setApprovalMode(readApprovalMode(listed));
+      setApproval(readApproval(listed));
       if (mode === "full_access" && state.activeRun) {
-        for (const approval of approvalsRef.current) {
-          await decide(approval.tool_call_id, approval.args_sha256, true);
+        for (const item of [...approvalsRef.current]) {
+          await decide(item.tool_call_id, item.args_sha256, true);
         }
       }
     } catch (reason) {
-      setApprovalMode(previous);
+      setApproval(previous);
       dispatch({ type: "error", message: String(reason) });
     } finally {
       setApprovalBusy(false);
@@ -286,6 +338,11 @@ export function useWorkbench() {
   };
 
   const changeSession = async (next: string) => {
+    if (state.activeRun) {
+      dispatch({ type: "error", message: "本轮还在运行，先停止再切换会话。" });
+      return;
+    }
+    const previous = sessionId;
     setLost(null);
     lostRef.current = null;
     setSessionId(next);
@@ -293,6 +350,7 @@ export function useWorkbench() {
       try {
         await bindSession(state.selectedThread, next);
       } catch (reason) {
+        setSessionId(previous);
         dispatch({ type: "error", message: String(reason) });
       }
     }
@@ -378,7 +436,6 @@ export function useWorkbench() {
       rememberSample({ threadId: state.selectedThread, sessionId: created.id, path: created.binary || created.locator || binary });
       if (state.selectedThread) await bindSession(state.selectedThread, created.id);
       setBinaryPath("");
-      setNav("sessions");
     } catch (reason) {
       dispatch({ type: "error", message: String(reason) });
     } finally {
@@ -475,8 +532,6 @@ export function useWorkbench() {
     setSettingsOpen,
     mcpOpen,
     setMcpOpen,
-    nav,
-    setNav,
     inspectorOpen,
     setInspectorOpen,
     workspaceProfile,
@@ -485,8 +540,9 @@ export function useWorkbench() {
     bottomRef,
     lost,
     personaTitle,
-    approvalMode,
+    approval,
     approvalBusy,
+    deciding,
     visibleMessages,
     liveSessionId,
     liveSession,

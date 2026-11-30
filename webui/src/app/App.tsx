@@ -89,7 +89,11 @@ export function App() {
               {wb.personaTitle || "分析助手"}
               {" · "}
               {wb.state.connected ? "已连接" : "本机"}
-              {wb.approvalMode === "full_access" ? " · 完全访问" : " · 写操作需批准"}
+              {wb.approval.state === "full_access"
+                ? " · 完全访问"
+                : wb.approval.state === "custom"
+                  ? ` · 自定义放行 ${wb.approval.grants.tools} 项`
+                  : " · 写操作需批准"}
             </p>
           </div>
           {wb.liveSession && (
@@ -130,6 +134,7 @@ export function App() {
             <ApprovalCard
               key={approval.tool_call_id}
               approval={approval}
+              busy={wb.deciding === approval.tool_call_id}
               onDecision={(approved, remember) => void wb.decide(approval.tool_call_id, approval.args_sha256, approved, remember)}
             />
           ))}
@@ -141,7 +146,7 @@ export function App() {
 
         <div className="composer-dock">
           {(wb.state.activeRun || wb.state.events.length > 0) && (
-            <RunProgress events={wb.state.events} rounds={Math.max(1, wb.state.messages.filter((message) => message.role === "user").length)} />
+            <RunProgress events={wb.state.events} rounds={1} />
           )}
           <div className="composer-row">
             <form className="composer" onSubmit={(event) => { event.preventDefault(); void wb.send(); }}>
@@ -157,7 +162,7 @@ export function App() {
                 ? <button type="button" className="composer-stop" onClick={() => void wb.cancelRun()}>停止</button>
                 : <button disabled={!wb.draft.trim()}>发送</button>}
             </form>
-            <ApprovalModeControl mode={wb.approvalMode} busy={wb.approvalBusy} onChange={(mode) => void wb.changeApprovalMode(mode)} />
+            <ApprovalModeControl state={wb.approval.state} grants={wb.approval.grants} busy={wb.approvalBusy} onChange={(mode) => void wb.changeApprovalMode(mode)} />
           </div>
         </div>
       </section>
@@ -178,7 +183,8 @@ export function App() {
 
       {wb.settingsOpen && (
         <SettingsModal
-          approvalMode={wb.approvalMode}
+          approvalState={wb.approval.state}
+          approvalGrants={wb.approval.grants}
           approvalBusy={wb.approvalBusy}
           onApprovalModeChange={(mode) => void wb.changeApprovalMode(mode)}
           onClose={() => wb.setSettingsOpen(false)}

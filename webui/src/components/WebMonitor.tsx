@@ -39,12 +39,17 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
 
   useEffect(() => { setNav(locator ?? ""); }, [locator]);
 
+  // See Inspector: a response for the previous session must not paint here.
+  const sessionRef = useRef(sessionId);
+  sessionRef.current = sessionId;
+
   const load = useCallback(async () => {
     if (!sessionId) {
       setStatus(null); setRequests([]); setConsoleLines([]); setScripts([]); return;
     }
     try {
       const result = await api<Envelope<WebStatus>>(`/api/sessions/${encodeURIComponent(sessionId)}/web/status`);
+      if (sessionRef.current !== sessionId) return;
       if (result.ok === false) {
         const message = result.error?.message ?? "浏览器状态不可用";
         const gone = isSessionGone(result.error, message);
@@ -64,11 +69,12 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
         api<Envelope<{ console?: ConsoleRow[] }>>(`/api/sessions/${encodeURIComponent(sessionId)}/web/console?limit=20`),
         api<Envelope<{ scripts?: ScriptRow[] }>>(`/api/sessions/${encodeURIComponent(sessionId)}/web/scripts?limit=20`),
       ]);
+      if (sessionRef.current !== sessionId) return;
       setRequests(network.data?.requests ?? []);
       setConsoleLines(logs.data?.console ?? []);
       setScripts(listed.data?.scripts ?? []);
     } catch (reason) {
-      setError(String(reason));
+      if (sessionRef.current === sessionId) setError(String(reason));
     }
   }, [onSessionMissing, sessionId]);
 
@@ -77,6 +83,7 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
     capturingRef.current = true;
     try {
       const blob = await apiBlob(`/api/sessions/${encodeURIComponent(sessionId)}/web/preview`);
+      if (sessionRef.current !== sessionId) return;
       const next = URL.createObjectURL(blob);
       if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current);
       frameUrlRef.current = next;
