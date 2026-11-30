@@ -490,6 +490,16 @@ def repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def source_root() -> Path | None:
+    """The checkout root when running from source, else ``None``."""
+    for candidate in Path(__file__).resolve().parents:
+        if (candidate / "pyproject.toml").is_file() and (
+            candidate / "src" / "headless_re_mcp"
+        ).is_dir():
+            return candidate
+    return None
+
+
 def discover_x64dbg_source() -> Path | None:
     candidates = [
         Path.cwd() / "upstream" / "x64dbg",

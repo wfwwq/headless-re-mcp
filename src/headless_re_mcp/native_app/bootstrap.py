@@ -17,14 +17,21 @@ JsonObject = dict[str, Any]
 
 
 def ensure_repo_on_path() -> Path:
-    """Put repo ``src`` on ``sys.path`` and chdir to repo root."""
-    # native_app -> headless_re_mcp -> src -> repo
-    root = Path(__file__).resolve().parents[3]
-    # When installed as a package, parents[3] may not be the repo; fall back.
-    if not (root / "src" / "headless_re_mcp").is_dir():
-        from headless_re_mcp.config import repo_root
+    """Put repo ``src`` on ``sys.path`` and chdir to repo root.
 
-        root = repo_root()
+    The native setup wizard installs from a source checkout. A wheel install
+    has no ``src/`` and no ``pyproject.toml``; walking up from ``__file__``
+    lands in ``site-packages`` and the editable install would run in a
+    directory that is not a project. Fail with that sentence instead.
+    """
+    from headless_re_mcp.config import source_root
+
+    root = source_root()
+    if root is None:
+        raise RuntimeError(
+            "the native setup wizard requires a source checkout; "
+            "install headless-re-mcp from the repository, not from a wheel"
+        )
     src = root / "src"
     if src.is_dir():
         src_s = str(src)
