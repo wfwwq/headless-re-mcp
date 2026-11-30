@@ -5,10 +5,24 @@
 # installed. A schedule here queues forever and GitHub cancels it after 24h,
 # which produced daily cancelled runs and a false impression of nightly
 # real-backend coverage. Re-add a schedule once such a runner is registered.
+#
+# suite picks the backend: xdbg runs the debugger gates, ida runs the idalib
+# gates, all runs both. A runner without IDA still accepts suite=ida, but the
+# IDA steps then become an explicit skip with their own run-summary line: a
+# green job must never be readable as "idalib was verified".
 name: windows-integration
 
 on:
   workflow_dispatch:
+    inputs:
+      suite:
+        description: "Which real-backend gates to run"
+        type: choice
+        options:
+          - all
+          - xdbg
+          - ida
+        default: all
 
 jobs:
   gates:
@@ -21,6 +35,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Environment sanity
+        if: inputs.suite != 'ida'
         run: |
           # tests/integration/conftest.py also resolves these from config.json,
           # so accept either source rather than failing a configured runner.
@@ -44,6 +59,7 @@ jobs:
           python -m pip install -e ".[test,dev,web]"
 
       - name: x64dbg headless gates
+        if: inputs.suite != 'ida'
         run: |
           $env:PYTHONPATH = "src"
           python -m headless_re_mcp gate-xdbg --architecture all
@@ -62,12 +78,357 @@ jobs:
           $before -join "," | Out-File analyzer_pids_before.txt -Encoding utf8
           Write-Host "pre-existing analyzer processes: $($before.Count)"
 
+      # --- IDA / idalib ------------------------------------------------------
+      #
+      # README records that the last real-machine pass had no IDA installed, so
+      # the idalib chain was not executed for that round. The preflight is what
+      # keeps that visible: it decides availability from the three things that
+      # must all be true and publishes `available` for the two steps below.
+
+      - name: IDA preflight
+        id: ida-preflight
+        if: inputs.suite != 'xdbg'
+        run: |
+          # Three independent things can be missing on a machine that "has IDA":
+          # the install path, the platform-native idalib library, and the idapro
+          # Python package that IDA's own activation script installs into this
+          # interpreter. Check all three, and let the project's doctor probe
+          # report on the same set rather than reimplementing its rules here.
+          $env:PYTHONPATH = "src"
+          $reportPath = Join-Path $env:RUNNER_TEMP "ida-preflight.json"
+          @'
+          import json
+          import os
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          from headless_re_mcp.config import Settings, find_idalib_library
+
+          report = {"ok": False, "reason": "", "ida_home": None, "idalib": None, "idapro": None}
+          home = Settings.load().ida_home
+          report["ida_home"] = str(home) if home is not None else None
+          if home is None:
+              report["reason"] = (
+                  "HEADLESS_RE_IDA_HOME is not set and config.json has no ida_home"
+              )
+          elif not home.is_dir():
+              report["reason"] = f"HEADLESS_RE_IDA_HOME is not a directory: {home}"
+          else:
+              library = find_idalib_library(home)
+              report["idalib"] = str(library) if library is not None else None
+              if library is None:
+                  report["reason"] = f"idalib.dll is missing under {home}"
+              else:
+                  env = dict(os.environ)
+                  env["PATH"] = f"{home}{os.pathsep}{env.get('PATH', '')}"
+                  probe = subprocess.run(
+                      [sys.executable, "-c", "import idapro; print(idapro.__file__)"],
+                      capture_output=True,
+                      text=True,
+                      env=env,
+                      timeout=60,
+                  )
+                  output = (probe.stdout or probe.stderr).strip()
+                  report["idapro"] = output[-400:]
+                  if probe.returncode != 0:
+                      report["reason"] = (
+                          "python -c \"import idapro\" failed; run IDA's "
+                          "py-activate-idalib.py against this interpreter"
+                      )
+                  else:
+                      report["ok"] = True
+          Path(sys.argv[1]).write_text(json.dumps(report, indent=2), encoding="utf-8")
+          print(json.dumps(report))
+          '@ | python - $reportPath
+
+          $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+          "### IDA preflight" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| Probe | Value |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| --- | --- |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| HEADLESS_RE_IDA_HOME | $($report.ida_home) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| idalib.dll | $($report.idalib) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| import idapro | $($report.idapro) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+          try {
+            $doctor = (python -m headless_re_mcp doctor --json 2>$null) -join "`n" | ConvertFrom-Json
+            $probe = $doctor.probes | Where-Object { $_.name -eq "ida_idalib" }
+            if ($probe) {
+              Write-Host "doctor ida_idalib: $($probe.status) - $($probe.summary)"
+              "| doctor ida_idalib | $($probe.status) - $($probe.summary) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            }
+          } catch {
+            Write-Host "doctor probe unreadable: $($_.Exception.Message)"
+          }
+
+          if (-not $report.ok) {
+            Write-Host "::notice title=IDA gates skipped::$($report.reason)"
+            Write-Host "IDA is unavailable on this runner; the idalib gates and the end-to-end smoke are skipped, not passed."
+            "available=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            exit 0
+          }
+          Write-Host "IDA is available: $($report.ida_home)"
+          "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: IDA idalib gates
+        id: ida-gates
+        if: steps.ida-preflight.outputs.available == 'true'
+        run: |
+          $env:PYTHONPATH = "src"
+          # No marker separates idalib gates from the rest, so the selection is a
+          # file list. The drift check below fails the step when a gate starts
+          # reading the IDA gate binary without being listed here: a hardcoded
+          # subset is exactly how the x64dbg gate silently lost newer gates.
+          # Gates that need IDA *and* x64dbg (test_composite_tools_gate,
+          # test_address_sync) stay in the full integration sweep instead: the
+          # ida suite must not start requiring a debugger.
+          $selected = @(
+            "test_idalib_gate.py",
+            "test_m8_static_batch1_gate.py",
+            "test_m8_static_write_gate.py",
+            "test_mcp_static_idalib.py"
+          )
+          $referencing = @(
+            Select-String -Path tests\integration\*.py -List `
+              -Pattern "HEADLESS_RE_IDA_GATE_BINARY|run_idalib_gate" |
+              ForEach-Object { Split-Path -Leaf $_.Path } |
+              Where-Object { $_ -ne "conftest.py" } |
+              Sort-Object -Unique
+          )
+          $unselected = @($referencing | Where-Object { $selected -notcontains $_ })
+          if ($unselected.Count -gt 0) {
+            throw "idalib gates missing from the IDA selector: $($unselected -join ', ')"
+          }
+          # -rs prints every skip reason, so a skipped gate never reads as a pass.
+          python -m pytest ($selected | ForEach-Object { "tests/integration/$_" }) -rs --tb=short
+
+      - name: IDA end-to-end (static.open -> decompile -> sync.resolve_runtime_address)
+        id: ida-e2e
+        if: steps.ida-preflight.outputs.available == 'true'
+        run: |
+          $env:PYTHONPATH = "src"
+          $resultPath = Join-Path $env:RUNNER_TEMP "ida-e2e.json"
+          @'
+          import json
+          import os
+          import sys
+          from pathlib import Path
+
+          from headless_re_mcp.config import Settings
+          from headless_re_mcp.core.service import AnalysisService
+
+          checks = []
+
+
+          def record(name, status, detail):
+              checks.append({"check": name, "status": status, "detail": detail})
+              print(f"[{status}] {name}: {detail}")
+
+
+          def save():
+              Path(sys.argv[1]).write_text(json.dumps(checks, indent=2), encoding="utf-8")
+
+
+          def failure(result):
+              return json.dumps(result.model_dump(mode="json"))[:400]
+
+
+          def entry_rva(binary):
+              image = binary.read_bytes()
+              pe_offset = int.from_bytes(image[0x3C:0x40], "little")
+              optional = pe_offset + 24
+              return int.from_bytes(image[optional + 16 : optional + 20], "little")
+
+
+          settings = Settings.load()
+          binary = Path(
+              os.environ.get("HEADLESS_RE_IDA_GATE_BINARY")
+              or "artifacts/fixtures-x64/headless_fixture.exe"
+          )
+          if not binary.is_file():
+              record("fixture", "FAIL", f"gate binary missing: {binary}")
+              save()
+              sys.exit(1)
+
+          service = AnalysisService(settings)
+          created = service.create_session(str(binary))
+          if not created.ok or created.data is None:
+              record("session.create", "FAIL", failure(created))
+              save()
+              sys.exit(1)
+
+          session_id = str(created.data["session"]["id"])
+          backend = None
+          try:
+              opened = service.open_static(session_id)
+              if not opened.ok or opened.data is None:
+                  record("static.open", "FAIL", failure(opened))
+              else:
+                  backend = opened.data["backend"]
+                  capabilities = backend.get("capabilities") or []
+                  record(
+                      "static.open",
+                      "PASS",
+                      f"image_base=0x{int(backend.get('image_base', 0)):x} "
+                      f"capabilities={len(capabilities)}",
+                  )
+
+              decompiled = service.static_decompile(session_id)
+              if decompiled.ok and decompiled.data and decompiled.data.get("code"):
+                  code = str(decompiled.data["code"])
+                  truncated = " (truncated to an artifact)" if decompiled.data.get("truncated") else ""
+                  record("static.decompile", "PASS", f"{len(code)} chars{truncated}")
+              else:
+                  record("static.decompile", "FAIL", failure(decompiled))
+
+              # resolve_runtime_address builds the IDA<->x64dbg mapping, so it
+              # needs a live debugger. On an IDA-only runner the half that can
+              # run still runs, and this line says the other half did not.
+              xdbg = settings.x64dbg_headless_x64
+              if xdbg is None or not Path(xdbg).is_file():
+                  record(
+                      "sync.resolve_runtime_address",
+                      "SKIPPED",
+                      "x64dbg headless x64 is not configured; the static<->runtime "
+                      "mapping needs both backends",
+                  )
+              elif backend is None:
+                  record("sync.resolve_runtime_address", "FAIL", "static.open failed")
+              else:
+                  opened_dynamic = service.open_dynamic(session_id)
+                  launched = service.dynamic_launch(
+                      session_id, arguments="--debug-wait", timeout=60.0
+                  )
+                  if not (opened_dynamic.ok and launched.ok):
+                      record(
+                          "sync.resolve_runtime_address",
+                          "FAIL",
+                          f"dynamic launch failed: {failure(launched)}",
+                      )
+                  else:
+                      modules = service.dynamic_modules(session_id)
+                      entries = (modules.data or {}).get("modules") or []
+                      module = next(
+                          (
+                              item
+                              for item in entries
+                              if Path(str(item.get("path", ""))).name.casefold()
+                              == binary.name.casefold()
+                          ),
+                          None,
+                      )
+                      if module is None:
+                          record(
+                              "sync.resolve_runtime_address",
+                              "FAIL",
+                              failure(modules)
+                              if not modules.ok
+                              else f"{binary.name} missing from runtime modules",
+                          )
+                      else:
+                          rva = entry_rva(binary)
+                          static_base = int(backend["image_base"])
+                          runtime_base = int(module["base"])
+                          static_entry = static_base + rva
+                          runtime_entry = runtime_base + rva
+                          resolved = service.resolve_runtime_address(
+                              session_id, static_entry, source="static"
+                          )
+                          data = resolved.data or {}
+                          if (
+                              resolved.ok
+                              and data.get("runtime_address") == runtime_entry
+                              and data.get("rva") == rva
+                          ):
+                              record(
+                                  "sync.resolve_runtime_address",
+                                  "PASS",
+                                  f"static=0x{static_entry:x} rva=0x{rva:x} "
+                                  f"runtime=0x{runtime_entry:x} "
+                                  f"(static_base=0x{static_base:x} "
+                                  f"runtime_base=0x{runtime_base:x})",
+                              )
+                          else:
+                              record(
+                                  "sync.resolve_runtime_address",
+                                  "FAIL",
+                                  failure(resolved),
+                              )
+          finally:
+              service.close_session(session_id)
+              service.close_all()
+
+          save()
+          failed = [item for item in checks if item["status"] == "FAIL"]
+          print(f"{len(checks)} checks, {len(failed)} failed")
+          sys.exit(1 if failed else 0)
+          '@ | python - $resultPath
+
+          $checks = Get-Content $resultPath -Raw | ConvertFrom-Json
+          "### IDA end-to-end" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| Check | Status | Detail |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          "| --- | --- | --- |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          foreach ($check in $checks) {
+            "| $($check.check) | $($check.status) | $($check.detail) |" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      # --- shared gates ------------------------------------------------------
+
       - name: Integration gates
+        if: inputs.suite != 'ida'
         run: |
           # Run every gate rather than a hardcoded subset, which silently omitted
           # newer gates. -rs prints each skip reason so skip never reads as pass.
           $env:PYTHONPATH = "src"
           python -m pytest tests/integration -rs --tb=short
+
+      - name: IDA gate summary
+        if: always() && inputs.suite != 'xdbg'
+        run: |
+          # Step outcomes, not logs: a skipped IDA step is the one thing a green
+          # job can hide, so it gets its own verdict column and a warning. The
+          # preflight row says whether IDA was found, so a successful probe is
+          # not read as "IDA verified".
+          $preflightOutcome = "${{ steps.ida-preflight.outcome }}"
+          $available = "${{ steps.ida-preflight.outputs.available }}"
+          $gatesOutcome = "${{ steps.ida-gates.outcome }}"
+          $e2eOutcome = "${{ steps.ida-e2e.outcome }}"
+          function Get-Verdict([string]$Outcome) {
+            switch ($Outcome) {
+              "success" { "PASS" }
+              "skipped" { "**SKIPPED - not verified**" }
+              "failure" { "**FAIL**" }
+              default { "NOT RUN ($Outcome)" }
+            }
+          }
+          $preflightVerdict = if ($preflightOutcome -ne "success") {
+            "**FAIL**"
+          } elseif ($available -eq "true") {
+            "PASS - IDA found"
+          } else {
+            "IDA NOT FOUND - gates below skipped"
+          }
+          $rows = @(
+            @{ Name = "IDA preflight (ida_home / idalib.dll / import idapro)"; Outcome = $preflightOutcome; Verdict = $preflightVerdict },
+            @{ Name = "idalib pytest gates"; Outcome = $gatesOutcome; Verdict = (Get-Verdict $gatesOutcome) },
+            @{ Name = "IDA end-to-end (static.open -> decompile -> sync.resolve_runtime_address)"; Outcome = $e2eOutcome; Verdict = (Get-Verdict $e2eOutcome) }
+          )
+          $lines = @(
+            "",
+            "### IDA gates (suite: ${{ inputs.suite }})",
+            "",
+            "| Step | Outcome | Verdict |",
+            "| --- | --- | --- |"
+          )
+          foreach ($row in $rows) {
+            $lines += "| $($row.Name) | $($row.Outcome) | $($row.Verdict) |"
+          }
+          if ($gatesOutcome -eq "skipped") {
+            $lines += ""
+            $lines += '> IDA was not exercised in this run. A skipped IDA step is not a pass: install IDA 9.x, set HEADLESS_RE_IDA_HOME, run IDA''s py-activate-idalib.py against this interpreter, then re-run with suite=ida.'
+            Write-Host "::warning title=IDA not verified::IDA is unavailable on this runner; the idalib gates and the end-to-end smoke were skipped."
+          }
+          $lines | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
       - name: Residue check
         if: always()
