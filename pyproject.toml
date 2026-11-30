@@ -141,6 +141,7 @@ omit = [
   # so pytest can never execute a line of them. Omitted to keep the number
   # meaningful, not because they are hard to test.
   "*/backends/ida/worker.py",
+  "*/backends/ida/worker_*.py",
   "*/backends/ida/gate_worker.py",
   "*/backends/ghidra/scripts/*",
 ]
