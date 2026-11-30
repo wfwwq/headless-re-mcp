@@ -615,6 +615,7 @@ async def test_a_run_that_never_finishes_does_not_park_the_scheduler(
     assert store.claim_next_mission().id == other.id
 
 @pytest.mark.asyncio
+@pytest.mark.timeout(300)
 async def test_a_mission_still_completes_on_a_thread_past_the_message_cap(
     tmp_path: Path,
 ) -> None:
@@ -628,7 +629,9 @@ async def test_a_mission_still_completes_on_a_thread_past_the_message_cap(
     """
     scheduler, store, runner = _scheduler(tmp_path, [f"{MISSION_COMPLETE_MARKER} found it"])
     thread = store.create_thread()
-    for index in range(700):
+    # 520 inserts: past list_messages' 500-message window, and 26% cheaper than
+    # 700 on a Windows runner where each insert is an fsync-bound transaction.
+    for index in range(520):
         store.add_message(thread.id, "user", f"earlier turn {index}")
     mission = store.create_mission(thread.id, "one more objective", max_runs=3)
 

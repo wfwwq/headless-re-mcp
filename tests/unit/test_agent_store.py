@@ -179,6 +179,10 @@ def test_the_message_window_keeps_the_recent_end_of_a_long_thread(tmp_path: Path
     assert [m.content for m in window] == [f"message {i}" for i in range(121, 621)]
 
 
+# 520 fsync-bound inserts are cheap on Linux and slow on a Windows runner;
+# the default 120s ceiling killed an xdist worker there rather than failing
+# the test. The contract still runs, it just gets room to finish.
+@pytest.mark.timeout(300)
 def test_a_message_written_now_is_visible_on_an_already_long_thread(tmp_path: Path) -> None:
     """The scheduler reads back the marker its own run just wrote.
 
@@ -188,7 +192,11 @@ def test_a_message_written_now_is_visible_on_an_already_long_thread(tmp_path: Pa
     """
     store = AgentStore(tmp_path / "marker.db")
     thread = store.create_thread()
-    for index in range(700):
+    # Just past list_messages' 500-message window. Each insert is its own
+    # fsync-bound transaction, so 700 took ~49s on a Windows runner and, under
+    # four xdist workers, outlived the 120s per-test ceiling -- pytest-timeout
+    # then killed the worker mid-insert ("worker crashed", no traceback).
+    for index in range(520):
         store.add_message(thread.id, "user", f"filler {index}")
 
     store.add_message(thread.id, "assistant", "MISSION_COMPLETE done", run_id="run-xyz")
