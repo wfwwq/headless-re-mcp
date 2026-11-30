@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       matrix:
         # requires-python promises 3.11, so 3.11 has to be exercised or the
-        # promise is untested. 3.12 is the faster leg and holds coverage.
+        # promise is untested. Coverage is measured on Linux, not here.
         python-version: ["3.11", "3.12"]
     defaults:
       run:
