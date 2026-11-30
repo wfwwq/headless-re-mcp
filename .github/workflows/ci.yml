@@ -11,11 +11,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Time budget (measured on 4-vCPU Linux with --cov: unit suite 1m43s at -n 4 vs
-  # 3m21s serial; Windows is estimated 2-4x that): quality-static <=4m (job 20m),
-  # quality-tests <=7m on 3.12 and <=10m on 3.11 (step 22m, job 30m), linux-quality
-  # ~4m serial (step 20m, job 30m), webui ~6m (job 20m). Every step timeout sits
-  # under its job ceiling so an overrun fails with its log instead of being cut off.
+  # Time budget, measured on a 4-vCPU Linux box with --cov (Windows estimated 2-4x):
+  # quality-static <=4m (job 20m); quality-tests -n 4 = 1m43s, so <=7m on 3.12 and
+  # <=10m on 3.11 (step 22m, job 30m); linux-quality serial = 6m31s (step 20m, job
+  # 30m); webui ~6m (job 20m). Every step timeout sits under its job ceiling so an
+  # overrun fails with its own log instead of being erased by the ceiling.
   quality-static:
     runs-on: windows-latest
     # Static checks are interpreter-independent, so they run once on 3.12 instead
