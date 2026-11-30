@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import platform
 import subprocess
 from dataclasses import replace
 from pathlib import Path
@@ -561,7 +562,12 @@ def test_format_report_flags_blocking_required_and_groups_optional() -> None:
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linux platform policy")
-def test_linux_doctor_requires_only_portable_core(tmp_path: Path) -> None:
+def test_linux_doctor_requires_only_portable_core(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The portable Linux core is x86_64-only, so pin the host architecture to
+    # keep this policy assertion off the machine the tests happen to run on.
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     report = run_doctor(_settings(None, tmp_path / "artifacts"))
     statuses = {probe.name: probe.status for probe in report.probes}
 

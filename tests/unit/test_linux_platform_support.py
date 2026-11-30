@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import platform
 import subprocess
 import sys
 from pathlib import Path
@@ -50,6 +51,23 @@ def test_linux_installer_resolves_repo_independently_of_working_directory(
 ) -> None:
     repo_root = Path(__file__).resolve().parents[2]
     captured_requirement = tmp_path / "requirement.txt"
+    # The installer refuses hosts that are not x86_64, so pin uname to the
+    # supported architecture instead of asserting what this host happens to be.
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    fake_uname = fake_bin / "uname"
+    fake_uname.write_text(
+        """#!/usr/bin/env bash
+set -euo pipefail
+case "${1-}" in
+  -s) printf 'Linux\\n' ;;
+  -m) printf 'x86_64\\n' ;;
+  *) exit 1 ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    fake_uname.chmod(0o755)
     fake_python = tmp_path / "python"
     fake_python.write_text(
         """#!/usr/bin/env bash
@@ -66,6 +84,7 @@ fi
     fake_python.chmod(0o755)
 
     env = os.environ.copy()
+    env["PATH"] = f"{fake_bin}{os.pathsep}{env['PATH']}"
     env["PYTHON"] = str(fake_python)
     env["CAPTURE_REQUIREMENT"] = str(captured_requirement)
     subprocess.run(
@@ -90,7 +109,14 @@ def test_linux_settings_do_not_enable_hidden_desktop_by_default(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Linux readiness contract")
-def test_linux_readiness_reports_core_platform_scope(tmp_path: Path) -> None:
+def test_linux_readiness_reports_core_platform_scope(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The portable Linux core is x86_64-only, so pin the host architecture to
+    # keep this policy assertion off the machine the tests happen to run on.
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+
     class Repository:
         def list_unclean_sessions(
             self,
