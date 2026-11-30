@@ -10,17 +10,41 @@ readme = "README.md"
 license = "GPL-3.0-only"
 requires-python = ">=3.11"
 authors = [{ name = "Headless RE-MCP contributors" }]
+keywords = [
+  "mcp",
+  "reverse-engineering",
+  "ida",
+  "x64dbg",
+  "ghidra",
+  "radare2",
+  "malware-analysis",
+]
 classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Information Technology",
   "Operating System :: Microsoft :: Windows",
   "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3 :: Only",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Topic :: Security",
+  "Topic :: Software Development :: Debuggers",
+  "Typing :: Typed",
 ]
 dependencies = [
   "mcp>=1.26.0,<2",
   "pydantic>=2.10",
   "platformdirs>=4.3",
 ]
+
+[project.urls]
+Homepage = "https://github.com/wfwwq/headless-re-mcp"
+Source = "https://github.com/wfwwq/headless-re-mcp"
+Issues = "https://github.com/wfwwq/headless-re-mcp/issues"
+Changelog = "https://github.com/wfwwq/headless-re-mcp/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 ida = ["idapro>=0.0.10"]
