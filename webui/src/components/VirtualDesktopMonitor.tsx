@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePolling } from "../hooks/usePolling";
 import { api, apiFrame } from "../api/client";
+import { describeError } from "../api/errors";
 import {
   captureDegradedHint,
   captureFailureHint,
@@ -92,7 +94,7 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
     } catch (reason) {
       if (sessionRef.current !== sessionId) return;
       setSnapshot(null);
-      setError(stripErrorPrefix(String(reason)));
+      setError(stripErrorPrefix(describeError(reason)));
     }
   }, [onSessionMissing, sessionId]);
 
@@ -141,7 +143,7 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
       if (result.ok === false) throw new Error(result.error?.message ?? `${label} failed`);
       await loadSnapshot();
     } catch (reason) {
-      setError(stripErrorPrefix(String(reason)));
+      setError(stripErrorPrefix(describeError(reason)));
     } finally {
       setBusy(null);
     }
@@ -151,11 +153,9 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
     setSelectedHwnd(null);
     setError(null);
     setDegraded(null);
-    void loadSnapshot();
-    if (!sessionId) return undefined;
-    const timer = window.setInterval(() => void loadSnapshot(), 1000);
-    return () => window.clearInterval(timer);
+    if (sessionId) void loadSnapshot();
   }, [loadSnapshot, sessionId]);
+  usePolling(loadSnapshot, 1000, { enabled: Boolean(sessionId), immediate: false });
 
   useEffect(() => {
     if (!selectedHwnd) {
@@ -167,9 +167,8 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
       return undefined;
     }
     void capture();
-    const timer = window.setInterval(() => void capture(), 800);
-    return () => window.clearInterval(timer);
   }, [capture, selectedHwnd]);
+  usePolling(capture, 800, { enabled: Boolean(selectedHwnd), immediate: false });
 
   useEffect(() => () => {
     if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current);
@@ -208,7 +207,7 @@ export function VirtualDesktopMonitor({ sessionId, onSessionMissing }: { session
     {degraded && <div className="desktop-degraded">{captureDegradedHint(degraded.reason)}</div>}
     {selected && <div className="desktop-selection"><b>{selected.title || selected.class_name}</b><span>HWND {selected.hwnd} · PID {selected.pid} · {selected.rect?.width ?? 0}×{selected.rect?.height ?? 0}</span></div>}
     <div className="desktop-windows">
-      {(snapshot?.windows ?? []).map((row) => <button className={row.hwnd === selectedHwnd ? "selected" : ""} key={row.hwnd} onClick={() => setSelectedHwnd(row.hwnd)}>
+      {(snapshot?.windows ?? []).map((row) => <button type="button" className={row.hwnd === selectedHwnd ? "selected" : ""} key={row.hwnd} onClick={() => setSelectedHwnd(row.hwnd)}>
         <span>{row.title || row.class_name || `窗口 ${row.hwnd}`}</span>
         <small>{row.pid} · {row.visible ? "可见" : "隐藏"}{row.minimized ? " · 最小化" : ""}</small>
       </button>)}

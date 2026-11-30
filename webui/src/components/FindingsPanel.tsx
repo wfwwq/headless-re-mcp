@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
+import { describeError } from "../api/errors";
 import { isSessionGone, inspectorDisconnectedHint } from "../lib/sessionGone";
 
 type KnowledgeEntry = {
@@ -59,7 +60,7 @@ export function FindingsPanel({ sessionId, onSessionMissing }: { sessionId: stri
       setReport(result.data);
       setError(null);
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -86,8 +87,8 @@ export function FindingsPanel({ sessionId, onSessionMissing }: { sessionId: stri
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{knowledge?.total ?? 0} 条发现</span>
-      <button onClick={() => void load()}>刷新</button>
-      <button disabled={busy} onClick={() => void generate()}>{busy ? "生成中…" : "生成报告"}</button>
+      <button type="button" onClick={() => void load()}>刷新</button>
+      <button type="button" disabled={busy} onClick={() => void generate()}>{busy ? "生成中…" : "生成报告"}</button>
     </div>
     {error && <div className="findings-error">{error}</div>}
     {report && <div className="findings-report">

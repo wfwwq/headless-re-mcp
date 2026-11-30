@@ -1,196 +1,124 @@
-import type { KeyboardEvent } from "react";
-import { ApprovalCard } from "../components/ApprovalCard";
-import { ApprovalModeControl } from "../components/ApprovalModeControl";
-import { ChatMessage, ThinkingMessage } from "../components/ChatMessage";
+import { useState } from "react";
+import { Drawer } from "../components/Dialog";
 import { Inspector } from "../components/Inspector";
 import { McpExportModal } from "../components/McpExportModal";
-import { OpenTarget } from "../components/OpenTarget";
-import { RunProgress } from "../components/RunProgress";
-import { SessionRail } from "../components/SessionRail";
 import { SettingsModal } from "../components/SettingsModal";
-import { ThemeToggle } from "../components/ThemeToggle";
-import { ThreadList } from "../components/ThreadList";
 import { WorkspaceLanding } from "../components/WorkspaceLanding";
-import { SessionReconnect } from "../components/SessionReconnect";
-import { PROFILE_LABEL } from "../lib/inspectorSurface";
-import { sessionName, sessionStateLabel } from "../lib/sessionLabel";
-import { dormantHint } from "../lib/sessionGone";
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useTheme } from "../lib/theme";
+import { ConversationPane } from "./ConversationPane";
+import { Sidebar } from "./Sidebar";
 import { useWorkbench } from "./useWorkbench";
 
 export function App() {
   const wb = useWorkbench();
   const { theme, toggle } = useTheme();
+  const wide = useMediaQuery("(min-width: 1240px)");
+  const medium = useMediaQuery("(min-width: 900px)");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [mcpOpen, setMcpOpen] = useState(false);
 
-  if (wb.landingOpen) {
-    return <WorkspaceLanding onChoose={wb.chooseProfile} />;
+  if (wb.workspace.landingOpen) {
+    return <WorkspaceLanding onChoose={wb.workspace.choose} />;
   }
 
-  const selectedThread = (Array.isArray(wb.state.threads) ? wb.state.threads : []).find((thread) => thread.id === wb.state.selectedThread);
-  const onComposerKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void wb.send();
-    }
-  };
+  const sidebar = (onClose?: () => void) => (
+    <Sidebar
+      profile={wb.workspace.profile}
+      threads={wb.state.threads}
+      selectedThread={wb.state.selectedThread}
+      sessions={wb.sessions.sessions}
+      sessionId={wb.sessions.sessionId}
+      lost={wb.sessions.lost}
+      binaryPath={wb.sessions.binaryPath}
+      opening={wb.sessions.opening}
+      picking={wb.sessions.picking}
+      copy={wb.live.copy}
+      liveSessionId={wb.live.sessionId}
+      onPathChange={wb.sessions.setBinaryPath}
+      onSelectThread={(id) => void wb.thread.select(id)}
+      onCreateThread={() => void wb.thread.create()}
+      onRemoveThread={(id) => void wb.thread.remove(id)}
+      onRenameThread={(id, title) => void wb.thread.rename(id, title)}
+      onSelectSession={(id) => void wb.sessions.change(id)}
+      onRefreshSessions={() => void wb.sessions.load().catch(() => undefined)}
+      onPick={() => void wb.sessions.pick()}
+      onOpen={() => void wb.sessions.openPath(wb.sessions.binaryPath)}
+      onClose={onClose}
+    />
+  );
+
+  const inspector = (onClose?: () => void) => (
+    <Inspector
+      events={wb.state.events}
+      sessionId={wb.live.sessionId}
+      profile={wb.workspace.profile}
+      sessionTarget={wb.live.session?.target}
+      sessionState={wb.live.session?.state}
+      locator={wb.live.session?.locator || wb.live.session?.binary}
+      sessionRestored={Boolean(wb.live.session?.metadata?.restored)}
+      disconnected={wb.sessions.lost && !wb.live.sessionId ? wb.sessions.lost : null}
+      onSessionMissing={wb.sessions.noteMissing}
+      onSessionClosed={wb.sessions.noteClosed}
+      onReopen={wb.sessions.reopen}
+      onClose={onClose}
+    />
+  );
 
   return (
     <div className="agent">
-      <aside className="navpane">
-        <div className="navpane-brand">
-          <span className="brand-mark" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M2.5 3.5 7 8l-4.5 4.5" />
-              <path d="M8.5 12.5h5" />
-            </svg>
-          </span>
-          <div className="navpane-brand-copy">
-            <strong>Headless RE-MCP</strong>
-            <small>{wb.workspaceProfile ? PROFILE_LABEL[wb.workspaceProfile] : "未选方向"}</small>
-          </div>
-        </div>
-        <ThreadList
-          threads={Array.isArray(wb.state.threads) ? wb.state.threads : []}
-          selectedId={wb.state.selectedThread}
-          sessions={wb.sessions}
-          lost={wb.lost}
-          onSelect={(id) => void wb.selectThread(id)}
-          onRemove={(id) => void wb.removeThread(id)}
-          onCreate={() => void wb.createThread()}
-        />
-        <SessionRail
-          sessions={wb.sessions}
-          selectedId={wb.liveSessionId}
-          unlinkLabel={wb.unlinkLabel}
-          onSelect={(id) => void wb.changeSession(id)}
-          onRefresh={() => void wb.loadSessions()}
-        />
-        <OpenTarget
-          formMode={wb.formMode}
-          pathLabel={wb.pathLabel}
-          pathPlaceholder={wb.pathPlaceholder}
-          binaryPath={wb.binaryPath}
-          onPathChange={wb.setBinaryPath}
-          picking={wb.picking}
-          opening={wb.opening}
-          pendingName={wb.pendingName}
-          liveSessionId={wb.liveSessionId}
-          openHint={wb.openHint}
-          onPick={() => void wb.pickBinary()}
-          onOpen={() => void wb.openPickedSession(wb.binaryPath)}
-        />
-      </aside>
+      {medium && sidebar()}
+      {!medium && sidebarOpen && (
+        <Drawer side="left" label="对话与会话" onClose={() => setSidebarOpen(false)}>
+          {sidebar(() => setSidebarOpen(false))}
+        </Drawer>
+      )}
 
-      <section className="conversation">
-        <header className="chat-head">
-          <div className="chat-head-copy">
-            <h1>{selectedThread?.title || "新对话"}</h1>
-            <p>
-              {wb.personaTitle || "分析助手"}
-              {" · "}
-              {wb.state.connected ? "已连接" : "本机"}
-              {wb.approval.state === "full_access"
-                ? " · 完全访问"
-                : wb.approval.state === "custom"
-                  ? ` · 自定义放行 ${wb.approval.grants.tools} 项`
-                  : " · 写操作需批准"}
-            </p>
-          </div>
-          {wb.liveSession && (
-            <span className={`specimen-tag${wb.liveSession.metadata?.restored ? " dormant" : ""}`}>
-              {sessionName(wb.liveSession)}
-              <small>{wb.liveSession.metadata?.restored ? "休眠" : sessionStateLabel(wb.liveSession)}</small>
-            </span>
-          )}
-          <div className="chat-head-actions">
-            <button type="button" className="ghost-btn" onClick={() => wb.setLandingOpen(true)}>方向</button>
-            {wb.state.activeRun && (
-              <button className="cancel" type="button" onClick={() => void wb.cancelRun()}>停止</button>
-            )}
-            <button type="button" className="ghost-btn" onClick={() => wb.setSettingsOpen(true)}>设置</button>
-            <button type="button" className="ghost-btn" onClick={() => wb.setMcpOpen(true)}>MCP</button>
-            <ThemeToggle theme={theme} onToggle={toggle} />
-          </div>
-        </header>
-
-        <div className="transcript">
-          {wb.visibleMessages.length === 0 && !wb.state.streamingText && !wb.state.activeRun && (
-            <div className="empty">
-              <h2>有什么想分析的？</h2>
-              <p>在左侧打开或选择会话，然后直接提问。控制台重启后，同一会话还会在。</p>
-            </div>
-          )}
-          {wb.state.messages.length > 80 && (
-            <div className="empty"><p>只显示最近 80 条，更早的内容仍保留在对话里。</p></div>
-          )}
-          {wb.visibleMessages.map((message) => (
-            <ChatMessage key={message.id} role={message.role} content={message.content} />
-          ))}
-          {wb.state.activeRun && <ThinkingMessage text={wb.state.streamingReasoning} />}
-          {wb.state.streamingText && (
-            <ChatMessage role="assistant" content={wb.state.streamingText} streaming={Boolean(wb.state.activeRun)} />
-          )}
-          {wb.state.approvals.map((approval) => (
-            <ApprovalCard
-              key={approval.tool_call_id}
-              approval={approval}
-              busy={wb.deciding === approval.tool_call_id}
-              onDecision={(approved, remember) => void wb.decide(approval.tool_call_id, approval.args_sha256, approved, remember)}
-            />
-          ))}
-          {wb.liveSession?.metadata?.restored && !wb.lost && <div className="dormant-banner">{dormantHint()}</div>}
-          {wb.lost && !wb.liveSessionId && <SessionReconnect lost={wb.lost} busy={wb.opening} onReopen={wb.reopenLost} />}
-          {wb.state.error && !(wb.lost && !wb.liveSessionId) && <div className="error">{wb.state.error}</div>}
-          <div ref={wb.bottomRef} />
-        </div>
-
-        <div className="composer-dock">
-          {(wb.state.activeRun || wb.state.events.length > 0) && (
-            <RunProgress events={wb.state.events} rounds={1} />
-          )}
-          <div className="composer-row">
-            <form className="composer" onSubmit={(event) => { event.preventDefault(); void wb.send(); }}>
-              <textarea
-                aria-label="消息"
-                value={wb.draft}
-                onChange={(event) => wb.setDraft(event.target.value)}
-                onKeyDown={onComposerKey}
-                placeholder="询问这个样本，或让助手执行下一步。Enter 发送，Shift+Enter 换行"
-                rows={3}
-              />
-              {wb.state.activeRun
-                ? <button type="button" className="composer-stop" onClick={() => void wb.cancelRun()}>停止</button>
-                : <button disabled={!wb.draft.trim()}>发送</button>}
-            </form>
-            <ApprovalModeControl state={wb.approval.state} grants={wb.approval.grants} busy={wb.approvalBusy} onChange={(mode) => void wb.changeApprovalMode(mode)} />
-          </div>
-        </div>
-      </section>
-
-      <Inspector
-        events={wb.state.events}
-        sessionId={wb.liveSessionId}
-        profile={wb.workspaceProfile}
-        sessionTarget={wb.liveSession?.target}
-        sessionState={wb.liveSession?.state}
-        locator={wb.liveSession?.locator || wb.liveSession?.binary}
-        sessionRestored={Boolean(wb.liveSession?.metadata?.restored)}
-        disconnected={wb.lost && !wb.liveSessionId ? wb.lost : null}
-        onSessionMissing={wb.noteMissingSession}
-        onSessionClosed={wb.noteClosedSession}
-        onReopen={wb.reopenLost}
+      <ConversationPane
+        state={wb.state}
+        personaTitle={wb.personaTitle}
+        approvalView={wb.approval.view}
+        approvalBusy={wb.approval.busy}
+        deciding={wb.approval.deciding}
+        onApprovalChange={(mode) => void wb.approval.change(mode)}
+        onDecide={(id, hash, approved, remember) => void wb.approval.decide(id, hash, approved, remember)}
+        send={wb.run.send}
+        cancel={wb.run.cancel}
+        session={wb.live.session}
+        lost={wb.sessions.lost}
+        opening={wb.sessions.opening}
+        onReopen={wb.sessions.reopen}
+        theme={theme}
+        onToggleTheme={toggle}
+        onOpenLanding={wb.workspace.open}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenMcp={() => setMcpOpen(true)}
+        onToggleInspector={() => setInspectorOpen(true)}
+        onToggleSidebar={() => setSidebarOpen(true)}
+        showSidebarToggle={!medium}
+        showInspectorToggle={!wide}
+        onClearError={wb.clearError}
       />
 
-      {wb.settingsOpen && (
+      {wide && inspector()}
+      {!wide && inspectorOpen && (
+        <Drawer side="right" label="调试面板" onClose={() => setInspectorOpen(false)}>
+          {inspector(() => setInspectorOpen(false))}
+        </Drawer>
+      )}
+
+      {settingsOpen && (
         <SettingsModal
-          approvalState={wb.approval.state}
-          approvalGrants={wb.approval.grants}
-          approvalBusy={wb.approvalBusy}
-          onApprovalModeChange={(mode) => void wb.changeApprovalMode(mode)}
-          onClose={() => wb.setSettingsOpen(false)}
+          approvalState={wb.approval.view.state}
+          approvalGrants={wb.approval.view.grants}
+          approvalBusy={wb.approval.busy}
+          onApprovalModeChange={(mode) => void wb.approval.change(mode)}
+          onClose={() => setSettingsOpen(false)}
         />
       )}
-      {wb.mcpOpen && <McpExportModal onClose={() => wb.setMcpOpen(false)} />}
+      {mcpOpen && <McpExportModal onClose={() => setMcpOpen(false)} />}
     </div>
   );
 }

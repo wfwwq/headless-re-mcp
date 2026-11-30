@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { describeError } from "../api/errors";
 import type { WorkspaceProfile } from "../lib/inspectorSurface";
 
 export type { WorkspaceProfile };
@@ -39,7 +40,7 @@ export function WorkspaceLanding({
       window.localStorage.setItem("headless_ws_profile", profile);
       onChoose(profile);
     } catch (err) {
-      setError(String(err));
+      setError(describeError(err));
       setBusy(null);
     }
   };

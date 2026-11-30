@@ -1,0 +1,78 @@
+/* ---------- 首次进入 ---------- */
+
+.landing {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  padding: 48px 24px;
+  background:
+    radial-gradient(720px 420px at 18% 0%, var(--glow), transparent 65%),
+    radial-gradient(640px 380px at 85% 12%, var(--glow-2), transparent 65%),
+    var(--bg);
+}
+.landing-copy { display: grid; gap: 12px; max-width: 36em; margin: 0 auto 32px; text-align: center; }
+.landing-kicker {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.landing h1 {
+  margin: 0;
+  font-size: clamp(30px, 5vw, 44px);
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  background: linear-gradient(120deg, var(--text) 30%, var(--accent) 75%, var(--accent-2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.landing-sub { margin: 0; color: var(--muted); line-height: 1.7; font-size: 15px; }
+.toc {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  width: min(640px, 100%);
+  display: grid;
+  gap: 10px;
+}
+.toc li { margin: 0; }
+.direction-card {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+.direction-card:hover:not(:disabled) {
+  background: var(--surface-2);
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-md);
+}
+.direction-card:disabled { opacity: 0.55; cursor: default; }
+.direction-card.current {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  box-shadow: var(--ring);
+}
+.direction-index {
+  color: var(--faint);
+  font-size: 13px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.direction-body { display: grid; gap: 3px; }
+.direction-card b { font-size: 15px; font-weight: 650; }
+.direction-blurb { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.direction-active { font-size: 12px; color: var(--link); font-weight: 600; }

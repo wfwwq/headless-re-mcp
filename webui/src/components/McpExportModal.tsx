@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import { api } from "../api/client";
+import { describeError } from "../api/errors";
+import { Dialog } from "./Dialog";
 
 type ClientKind = "cursor" | "vscode" | "claude_desktop" | "stdio";
 
@@ -43,7 +45,7 @@ export function McpExportModal({ onClose }: { onClose: () => void }) {
       setPayload(result);
       setNote(result.doctor_ready ? "已按本机路径生成。" : "已生成。Doctor 尚未全部就绪，配置仍可复制。");
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -58,7 +60,7 @@ export function McpExportModal({ onClose }: { onClose: () => void }) {
       });
       setNote(result.config_path ? `已写入 ${result.config_path}` : "已写入本机配置目录。");
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -85,9 +87,8 @@ export function McpExportModal({ onClose }: { onClose: () => void }) {
     URL.revokeObjectURL(url);
   }, [client, text]);
 
-  return <div className="modal-backdrop" role="presentation" onClick={onClose}>
-    <section className="modal wide" role="dialog" aria-modal="true" aria-label="导出 MCP 配置" onClick={(event) => event.stopPropagation()}>
-      <button className="modal-close" onClick={onClose}>×</button>
+  return <Dialog label="导出 MCP 配置" wide onClose={onClose}>
+      <button type="button" className="modal-close" onClick={onClose} aria-label="关闭">×</button>
       <h2>导出 MCP 配置</h2>
       <p>按本机 Python / IDA / x64dbg 路径生成可粘贴的 MCP JSON。密钥不会写进片段。</p>
       <div className="mcp-tabs">
@@ -102,6 +103,5 @@ export function McpExportModal({ onClose }: { onClose: () => void }) {
       {note && <div className="findings-report">{note}</div>}
       {error && <div className="error">{error}</div>}
       <pre className="mcp-pre">{text || "点「识别并生成」后在此显示配置。"}</pre>
-    </section>
-  </div>;
+  </Dialog>;
 }

@@ -1,0 +1,182 @@
+/* ---------- Markdown ---------- */
+
+.md { color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
+.md p, .md ul, .md ol, .md blockquote, .md pre, .md hr, .md table { margin: 0 0 0.75em; }
+.md p:last-child, .md ul:last-child, .md ol:last-child, .md blockquote:last-child, .md pre:last-child, .md hr:last-child, .md table:last-child { margin-bottom: 0; }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 {
+  margin: 0.9em 0 0.4em;
+  line-height: 1.3;
+  color: var(--text);
+  font-weight: 650;
+}
+.md h1:first-child, .md h2:first-child, .md h3:first-child, .md h4:first-child { margin-top: 0; }
+.md h1, .md h2, .md h3 { font-size: 15px; }
+.md ul, .md ol { padding-left: 1.3em; }
+.md li { margin: 0.25em 0; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.1em 0.35em;
+}
+.md pre {
+  padding: 12px 14px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.md pre code { background: none; border: 0; padding: 0; font-size: 12px; }
+.md blockquote { padding-left: 12px; border-left: 3px solid var(--accent); color: var(--muted); }
+.md a { color: var(--link); }
+.md strong { font-weight: 700; }
+.md table { border-collapse: collapse; font-size: 13px; }
+.md th, .md td { border: 1px solid var(--line); padding: 5px 10px; text-align: left; }
+.md th { background: var(--surface-2); font-weight: 650; }
+
+/* ---------- 消息展开 ---------- */
+
+.message-body.clamp { max-height: 42vh; overflow: hidden; mask-image: linear-gradient(to bottom, var(--mask-solid) 72%, transparent); }
+.message-expand {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  border-radius: var(--radius-full);
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.message-expand:hover { color: var(--text); border-color: var(--line-strong); }
+
+/* ---------- 思考中 ---------- */
+
+.thinking-msg { color: var(--muted); }
+.thinking-row { display: flex; align-items: center; gap: 10px; min-height: 22px; }
+.thinking-caption { font-size: 13px; }
+.thinking-dots { display: inline-flex; gap: 5px; align-items: center; height: 14px; }
+.thinking-dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.35;
+  animation: think-bounce 1.05s ease-in-out infinite;
+}
+.thinking-dots span:nth-child(2) { animation-delay: 0.16s; }
+.thinking-dots span:nth-child(3) { animation-delay: 0.32s; }
+@keyframes think-bounce { 0%, 80%, 100% { transform: translateY(0); opacity: 0.3; } 40% { transform: translateY(-5px); opacity: 1; } }
+.thinking-body {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+  max-height: 28vh;
+  overflow: auto;
+  font-family: var(--mono);
+}
+
+/* ---------- 批准模式 ---------- */
+
+.approval-mode { position: relative; flex: 0 0 auto; padding-bottom: 2px; }
+.approval-mode-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: var(--radius-full);
+  padding: 8px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: var(--shadow-sm);
+}
+.approval-mode-pill:disabled { opacity: 0.5; cursor: wait; }
+.approval-mode-pill.is-full { color: var(--full); border-color: var(--full-line); background: var(--full-soft); }
+.approval-mode-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: min(380px, calc(100vw - 48px));
+  background: var(--popover-bg);
+  color: var(--popover-text);
+  border: 1px solid var(--popover-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 12px 10px 10px;
+  z-index: 8;
+}
+.approval-mode-menu header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 8px 10px;
+  font-size: 13px;
+  color: var(--popover-muted);
+  border: 0;
+}
+.approval-mode-more { border: 0; background: transparent; color: var(--popover-muted); padding: 0; font-size: 13px; }
+.approval-mode-more:hover { color: var(--popover-text); text-decoration: underline; text-underline-offset: 3px; }
+.approval-mode-help { margin: 0 8px 10px; color: var(--popover-muted); font-size: 12px; line-height: 1.55; }
+.approval-mode-options { display: grid; gap: 2px; }
+.approval-mode-option {
+  display: grid;
+  grid-template-columns: 28px 1fr 22px;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--popover-text);
+  border-radius: var(--radius-md);
+  padding: 10px 8px;
+}
+.approval-mode-option:hover:not(:disabled) { background: var(--popover-hover); }
+.approval-mode-option:disabled { opacity: 0.55; cursor: wait; }
+.approval-mode-icon { display: grid; place-items: center; }
+.approval-mode-copy { display: grid; gap: 3px; min-width: 0; }
+.approval-mode-copy b { font-size: 14px; font-weight: 700; line-height: 1.2; }
+.approval-mode-copy small { font-size: 12px; font-weight: 400; color: var(--popover-muted); line-height: 1.4; }
+.approval-mode-check, .approval-mode-check-slot { width: 18px; height: 18px; }
+.approval-mode-option.is-full,
+.approval-mode-option.is-full .approval-mode-icon,
+.approval-mode-option.is-full .approval-mode-copy b,
+.approval-mode-option.is-full .approval-mode-copy small,
+.approval-mode-option.is-full .approval-mode-check { color: var(--full); }
+.approval-mode-settings {
+  margin-top: 12px;
+  background: var(--popover-strong);
+  border: 1px solid var(--popover-line);
+  border-radius: var(--radius-md);
+  padding: 8px;
+  color: var(--popover-text);
+}
+
+/* ---------- 错误边界 ---------- */
+
+.error-boundary { min-height: 100vh; display: grid; place-content: center; gap: 12px; padding: 32px; text-align: center; }
+.error-boundary pre {
+  text-align: left;
+  max-width: 640px;
+  overflow: auto;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 12px;
+  color: var(--danger);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.error-boundary button { border: 1px solid var(--line); background: var(--surface-2); border-radius: var(--radius-sm); padding: 8px 14px; }

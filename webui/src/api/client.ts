@@ -1,4 +1,4 @@
-const TOKEN_MISSING = "缺少 Web 令牌，请用启动时带 token 的链接重新打开";
+import { errorFromResponse, networkError, tokenError, type ApiError } from "./errors";
 
 let token = "";
 
@@ -23,49 +23,39 @@ function authHeaders(init?: HeadersInit): Headers {
   return headers;
 }
 
-function throwIfFailed(response: Response, payload: Record<string, unknown>): void {
-  if (response.ok) return;
-  if (response.status === 401) throw new Error(TOKEN_MISSING);
-  const error = payload.error as Record<string, unknown> | undefined;
-  throw new Error(String(error?.message ?? payload.detail ?? `HTTP ${response.status}`));
+async function settle(response: Response): Promise<Record<string, unknown>> {
+  const payload = (await response.json().catch(() => ({ detail: response.statusText }))) as Record<string, unknown>;
+  if (!response.ok) throw errorFromResponse(response.status, payload);
+  return payload;
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch (reason) {
+    if (reason instanceof DOMException && reason.name === "AbortError") throw reason;
+    throw networkError(reason instanceof Error ? reason.message : String(reason));
+  }
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = authHeaders(init.headers);
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
-  const payload = await response.json().catch(() => ({ detail: response.statusText })) as Record<string, unknown>;
-  throwIfFailed(response, payload);
-  return payload as T;
+  const response = await send(path, { ...init, headers, credentials: "same-origin" });
+  return (await settle(response)) as T;
 }
 
 export async function apiBlob(path: string, signal?: AbortSignal): Promise<Blob> {
-  const response = await fetch(path, {
-    headers: authHeaders(),
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({ detail: response.statusText })) as Record<string, unknown>;
-    throwIfFailed(response, payload);
-  }
+  const response = await send(path, { headers: authHeaders(), credentials: "same-origin", cache: "no-store", signal });
+  if (!response.ok) await settle(response);
   return response.blob();
 }
 
 export type FrameResult = { blob: Blob; degraded: boolean; reason: string | null; backend: string | null };
 
 export async function apiFrame(path: string, signal?: AbortSignal): Promise<FrameResult> {
-  const response = await fetch(path, {
-    headers: authHeaders(),
-    credentials: "same-origin",
-    cache: "no-store",
-    signal,
-  });
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({ detail: response.statusText })) as Record<string, unknown>;
-    throwIfFailed(response, payload);
-  }
+  const response = await send(path, { headers: authHeaders(), credentials: "same-origin", cache: "no-store", signal });
+  if (!response.ok) await settle(response);
   const blob = await response.blob();
   return {
     blob,
@@ -83,10 +73,10 @@ export async function streamEvents(
 ): Promise<void> {
   const headers = authHeaders();
   headers.set("Accept", "text/event-stream");
-  const response = await fetch(`/api/agent/runs/${encodeURIComponent(runId)}/events?after=${after}`, {
+  const response = await send(`/api/agent/runs/${encodeURIComponent(runId)}/events?after=${after}`, {
     headers, signal, credentials: "same-origin",
   });
-  if (response.status === 401) throw new Error(TOKEN_MISSING);
+  if (response.status === 401) throw tokenError();
   if (!response.ok || !response.body) throw new Error(`SSE HTTP ${response.status}`);
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
@@ -109,3 +99,5 @@ export async function streamEvents(
     }
   }
 }
+
+export type { ApiError };

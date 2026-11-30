@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, apiBlob } from "../api/client";
+import { describeError } from "../api/errors";
+import { usePolling } from "../hooks/usePolling";
 import { inspectorDisconnectedHint, isSessionGone } from "../lib/sessionGone";
 import { asChildText } from "../lib/textChild";
 
@@ -74,7 +76,7 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
       setConsoleLines(logs.data?.console ?? []);
       setScripts(listed.data?.scripts ?? []);
     } catch (reason) {
-      if (sessionRef.current === sessionId) setError(String(reason));
+      if (sessionRef.current === sessionId) setError(describeError(reason));
     }
   }, [onSessionMissing, sessionId]);
 
@@ -105,7 +107,7 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
       await load();
       if (label === "打开浏览器" || label === "导航") await capture();
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(null);
     }
@@ -120,11 +122,9 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
   }, [sessionId]);
 
   useEffect(() => {
-    void load();
-    if (!sessionId) return undefined;
-    const timer = window.setInterval(() => void load(), 2000);
-    return () => window.clearInterval(timer);
+    if (sessionId) void load();
   }, [load, sessionId]);
+  usePolling(load, 2000, { enabled: Boolean(sessionId), immediate: false });
 
   useEffect(() => {
     if (!sessionId || !live || openedRef.current) return undefined;
@@ -140,18 +140,16 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
         await load();
         await capture();
       } catch (reason) {
-        setError(String(reason));
+        setError(describeError(reason));
       }
     })();
     return undefined;
   }, [capture, live, load, locator, sessionId]);
 
   useEffect(() => {
-    if (!status?.open || !sessionId) return undefined;
-    void capture();
-    const timer = window.setInterval(() => void capture(), 4000);
-    return () => window.clearInterval(timer);
+    if (status?.open && sessionId) void capture();
   }, [capture, sessionId, status?.open]);
+  usePolling(capture, 4000, { enabled: Boolean(status?.open && sessionId), immediate: false });
 
   useEffect(() => () => {
     if (frameUrlRef.current) URL.revokeObjectURL(frameUrlRef.current);
@@ -164,10 +162,10 @@ export function WebMonitor({ sessionId, locator, live, onSessionMissing, onSessi
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{open ? "浏览器已开" : live ? "浏览器未开" : asChildText(status?.state, "closed")}</span>
-      <button disabled={Boolean(busy)} onClick={() => void load()}>刷新</button>
-      {live && !open && <button className="primary" disabled={Boolean(busy)} onClick={() => void call("打开浏览器", `/api/sessions/${encodeURIComponent(sessionId)}/web/open`, { url: nav || locator || "" })}>{busy === "打开浏览器" ? "打开中…" : "打开浏览器"}</button>}
-      {open && <button disabled={Boolean(busy)} onClick={() => void call("关闭浏览器", `/api/sessions/${encodeURIComponent(sessionId)}/web/close`)}>{busy === "关闭浏览器" ? "关闭中…" : "关闭浏览器"}</button>}
-      {live && <button disabled={Boolean(busy)} onClick={() => void call("关闭会话", `/api/sessions/${encodeURIComponent(sessionId)}/close`)}>关闭会话</button>}
+      <button type="button" disabled={Boolean(busy)} onClick={() => void load()}>刷新</button>
+      {live && !open && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => void call("打开浏览器", `/api/sessions/${encodeURIComponent(sessionId)}/web/open`, { url: nav || locator || "" })}>{busy === "打开浏览器" ? "打开中…" : "打开浏览器"}</button>}
+      {open && <button type="button" disabled={Boolean(busy)} onClick={() => void call("关闭浏览器", `/api/sessions/${encodeURIComponent(sessionId)}/web/close`)}>{busy === "关闭浏览器" ? "关闭中…" : "关闭浏览器"}</button>}
+      {live && <button type="button" disabled={Boolean(busy)} onClick={() => void call("关闭会话", `/api/sessions/${encodeURIComponent(sessionId)}/close`)}>关闭会话</button>}
     </div>
     {error && <div className="findings-error">{error}</div>}
     <div className="metric-grid">

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api/client";
+import { describeError } from "../api/errors";
 import { asChildText } from "../lib/textChild";
 
 type Envelope<T> = { ok?: boolean; data?: T; error?: { message?: string } };
@@ -28,7 +29,7 @@ export function ApkMonitor({ sessionId, locator, live, onSessionClosed }: Props)
       if (label === "打开 APK") setInfo(result.data ?? {});
       if (label === "关闭会话") onSessionClosed?.(sessionId);
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(null);
     }
@@ -38,8 +39,8 @@ export function ApkMonitor({ sessionId, locator, live, onSessionClosed }: Props)
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{live ? "apk" : "closed"}</span>
-      {live && <button disabled={Boolean(busy)} onClick={() => void call("打开 APK", `/api/sessions/${encodeURIComponent(sessionId)}/apk/open`)}>{busy === "打开 APK" ? "解析中…" : "打开 APK"}</button>}
-      {live && <button disabled={Boolean(busy)} onClick={() => void call("关闭会话", `/api/sessions/${encodeURIComponent(sessionId)}/close`)}>关闭会话</button>}
+      {live && <button type="button" disabled={Boolean(busy)} onClick={() => void call("打开 APK", `/api/sessions/${encodeURIComponent(sessionId)}/apk/open`)}>{busy === "打开 APK" ? "解析中…" : "打开 APK"}</button>}
+      {live && <button type="button" disabled={Boolean(busy)} onClick={() => void call("关闭会话", `/api/sessions/${encodeURIComponent(sessionId)}/close`)}>关闭会话</button>}
     </div>
     {error && <div className="findings-error">{error}</div>}
     <div className="metric-grid">

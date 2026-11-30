@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePolling } from "../hooks/usePolling";
+import { describeError } from "../api/errors";
 import type { RunEvent } from "../agent/state";
 import { api, apiBlob } from "../api/client";
 import type { WorkspaceProfile } from "../lib/inspectorSurface";
@@ -74,7 +76,7 @@ function MonitorPanel({
       setError(null);
       return payload;
     } catch (reason) {
-      if (sessionRef.current === sessionId) setError(String(reason));
+      if (sessionRef.current === sessionId) setError(describeError(reason));
       return null;
     }
   }, [onSessionMissing, sessionId]);
@@ -94,12 +96,12 @@ function MonitorPanel({
       }
       if (!cancelled) await load();
     })();
-    const timer = window.setInterval(() => void load(), 2000);
     return () => {
       cancelled = true;
-      window.clearInterval(timer);
     };
   }, [load, peLive, dormant, sessionId]);
+
+  usePolling(load, 2000, { enabled: Boolean(sessionId) });
 
   const call = async (label: string, path: string) => {
     setBusy(label); setError(null);
@@ -109,7 +111,7 @@ function MonitorPanel({
       if (label === "关闭") onSessionClosed?.(sessionId);
       await load();
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(null);
     }
@@ -121,12 +123,12 @@ function MonitorPanel({
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{asChildText(session?.state, "unknown")}</span>
-      <button disabled={Boolean(busy)} onClick={() => void load()}>刷新</button>
-      {peLive && <button disabled={Boolean(busy)} onClick={() => void call("打开静态", `/api/sessions/${encodeURIComponent(sessionId)}/static/open`)}>{busy === "打开静态" ? "打开中…" : "打开静态"}</button>}
-      {peLive && <button disabled={Boolean(busy)} onClick={() => void call("打开动态", `/api/sessions/${encodeURIComponent(sessionId)}/dynamic/open`)}>{busy === "打开动态" ? "打开中…" : "打开动态"}</button>}
-      {peLive && asChildText(dynamic?.state) === "paused" && <button className="primary" disabled={Boolean(busy)} onClick={() => void call("继续运行", `/api/sessions/${encodeURIComponent(sessionId)}/dynamic/resume`)}>{busy === "继续运行" ? "继续中…" : "继续运行"}</button>}
-      {peLive && asChildText(dynamic?.state) === "running" && <button disabled={Boolean(busy)} onClick={() => void call("暂停", `/api/sessions/${encodeURIComponent(sessionId)}/dynamic/pause`)}>{busy === "暂停" ? "暂停中…" : "暂停"}</button>}
-      {peLive && <button disabled={Boolean(busy)} onClick={() => void call("关闭", `/api/sessions/${encodeURIComponent(sessionId)}/close`)}>关闭会话</button>}
+      <button type="button" disabled={Boolean(busy)} onClick={() => void load()}>刷新</button>
+      {peLive && <button type="button" disabled={Boolean(busy)} onClick={() => void call("打开静态", `/api/sessions/${encodeURIComponent(sessionId)}/static/open`)}>{busy === "打开静态" ? "打开中…" : "打开静态"}</button>}
+      {peLive && <button type="button" disabled={Boolean(busy)} onClick={() => void call("打开动态", `/api/sessions/${encodeURIComponent(sessionId)}/dynamic/open`)}>{busy === "打开动态" ? "打开中…" : "打开动态"}</button>}
+      {peLive && asChildText(dynamic?.state) === "paused" && <button type="button" className="primary" disabled={Boolean(busy)} onClick={() => void call("继续运行", `/api/sessions/${encodeURIComponent(sessionId)}/dynamic/resume`)}>{busy === "继续运行" ? "继续中…" : "继续运行"}</button>}
+      {peLive && asChildText(dynamic?.state) === "running" && <button type="button" disabled={Boolean(busy)} onClick={() => void call("暂停", `/api/sessions/${encodeURIComponent(sessionId)}/dynamic/pause`)}>{busy === "暂停" ? "暂停中…" : "暂停"}</button>}
+      {peLive && <button type="button" disabled={Boolean(busy)} onClick={() => void call("关闭", `/api/sessions/${encodeURIComponent(sessionId)}/close`)}>关闭会话</button>}
     </div>
     {error && <div className="findings-error">{error}</div>}
     <div className="metric-grid">
@@ -174,7 +176,7 @@ function TimelinePanel({ sessionId }: { sessionId: string }) {
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{items.length} 条时间线</span>
-      <button onClick={() => void load()}>刷新</button>
+      <button type="button" onClick={() => void load()}>刷新</button>
     </div>
     {error && <div className="findings-error">{error}</div>}
     {items.length === 0
@@ -209,14 +211,14 @@ function ArtifactsPanel({ sessionId }: { sessionId: string }) {
       link.click();
       URL.revokeObjectURL(url);
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     }
   };
 
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{items.length} 个产物</span>
-      <button onClick={() => void load()}>刷新</button>
+      <button type="button" onClick={() => void load()}>刷新</button>
     </div>
     {error && <div className="findings-error">{error}</div>}
     {items.length === 0
@@ -245,7 +247,7 @@ function AuditPanel({ sessionId }: { sessionId: string }) {
   return <section className="findings">
     <div className="findings-toolbar">
       <span className="findings-count">{items.length} 条审计</span>
-      <button onClick={() => void load()}>刷新</button>
+      <button type="button" onClick={() => void load()}>刷新</button>
     </div>
     {error && <div className="findings-error">{error}</div>}
     {items.length === 0
@@ -271,9 +273,10 @@ type Props = {
   onSessionMissing?: (id: string) => void;
   onSessionClosed?: (id: string) => void;
   onReopen?: () => void;
+  onClose?: () => void;
 };
 export function Inspector({
-  events, sessionId, profile = null, sessionTarget, sessionState, locator, sessionRestored = false, disconnected, onSessionMissing, onSessionClosed, onReopen,
+  events, sessionId, profile = null, sessionTarget, sessionState, locator, sessionRestored = false, disconnected, onSessionMissing, onSessionClosed, onReopen, onClose,
 }: Props) {
   const surface = inspectorSurface({ profile, target: sessionTarget, hasSession: Boolean(sessionId) });
   const peLive = peLiveMonitors(surface, Boolean(sessionId), sessionState);
@@ -287,15 +290,39 @@ export function Inspector({
         <span className="inspector-chip">{SURFACE_LABEL[surface]}</span>
       </div>
       <span className={sessionRestored ? "live-dot dormant" : "live-dot"}>{sessionRestored ? "休眠" : "实时"}</span>
+      {onClose && <button type="button" className="icon-btn inspector-close" aria-label="关闭调试面板" onClick={onClose}>×</button>}
     </header>
-    <div className="inspector-tabs" role="tablist">
-      <button type="button" role="tab" aria-selected={tab === "watch"} className={tab === "watch" ? "active" : undefined} onClick={() => setTab("watch")}>监视</button>
-      <button type="button" role="tab" aria-selected={tab === "events"} className={tab === "events" ? "active" : undefined} onClick={() => setTab("events")}>事件</button>
-      <button type="button" role="tab" aria-selected={tab === "findings"} className={tab === "findings" ? "active" : undefined} onClick={() => setTab("findings")}>发现</button>
-      <button type="button" role="tab" aria-selected={tab === "files"} className={tab === "files" ? "active" : undefined} onClick={() => setTab("files")}>产物</button>
+    <div
+      className="inspector-tabs"
+      role="tablist"
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        const order: InspectorTab[] = ["watch", "events", "findings", "files"];
+        const index = order.indexOf(tab);
+        const next = event.key === "ArrowRight" ? (index + 1) % order.length : (index - 1 + order.length) % order.length;
+        setTab(order[next]);
+        document.getElementById(`inspector-tab-${order[next]}`)?.focus();
+      }}
+    >
+      {(["watch", "events", "findings", "files"] as const).map((id) => (
+        <button
+          key={id}
+          id={`inspector-tab-${id}`}
+          type="button"
+          role="tab"
+          aria-selected={tab === id}
+          aria-controls={`inspector-panel-${id}`}
+          tabIndex={tab === id ? 0 : -1}
+          className={tab === id ? "active" : undefined}
+          onClick={() => setTab(id)}
+        >
+          {{ watch: "监视", events: "事件", findings: "发现", files: "产物" }[id]}
+        </button>
+      ))}
     </div>
     {sessionRestored && !disconnected && <div className="dormant-banner">{dormantHint()}</div>}
-    <div hidden={tab !== "watch"}>
+    <div id={`inspector-panel-watch`} role="tabpanel" aria-labelledby={`inspector-tab-watch`} hidden={tab !== "watch"}>
     {disconnected ? <SessionReconnect lost={disconnected} compact onReopen={() => onReopen?.()} /> : surface === "web" ? (
       <section className="desktop-pane"><h3>页面监视</h3>
         <WebMonitor sessionId={sessionId} locator={locator} live={live} onSessionMissing={onSessionMissing} onSessionClosed={onSessionClosed} />
@@ -309,14 +336,14 @@ export function Inspector({
     <section><h3>监控</h3><MonitorPanel sessionId={sessionId} peLive={peLive} dormant={sessionRestored} onSessionMissing={onSessionMissing} onSessionClosed={onSessionClosed} /></section>
     </>}
     </div>
-    <div hidden={tab !== "events"}>
+    <div id={`inspector-panel-events`} role="tabpanel" aria-labelledby={`inspector-tab-events`} hidden={tab !== "events"}>
       <h3>工具事件</h3>
       <EventList events={events} />
     </div>
-    <div hidden={tab !== "findings"}>
+    <div id={`inspector-panel-findings`} role="tabpanel" aria-labelledby={`inspector-tab-findings`} hidden={tab !== "findings"}>
       {disconnected ? null : <><h3>发现与报告</h3><FindingsPanel sessionId={sessionId} onSessionMissing={onSessionMissing} /></>}
     </div>
-    <div hidden={tab !== "files"}>
+    <div id={`inspector-panel-files`} role="tabpanel" aria-labelledby={`inspector-tab-files`} hidden={tab !== "files"}>
       {disconnected ? null : <>
         <h3>时间线 / 产物</h3>
         <TimelinePanel sessionId={sessionId} />

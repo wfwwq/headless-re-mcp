@@ -15,10 +15,10 @@ export function ApprovalCard({ approval, onDecision, busy = false }: Props) {
       <pre>{JSON.stringify(approval.arguments, null, 2)}</pre>
       <p className="hash">参数 {approval.args_sha256.slice(0, 12)}…</p>
       <div className="approval-actions">
-        <button disabled={busy} className="approve" onClick={() => onDecision(true)}>批准一次</button>
-        <button disabled={busy} className="approve-always" onClick={() => onDecision(true, "tool")}>永远允许此工具</button>
-        <button disabled={busy} className="approve-always" onClick={() => onDecision(true, "effect")}>永远允许同类</button>
-        <button disabled={busy} className="reject" onClick={() => onDecision(false)}>拒绝</button>
+        <button type="button" disabled={busy} className="approve" onClick={() => onDecision(true)}>批准一次</button>
+        <button type="button" disabled={busy} className="approve-always" onClick={() => onDecision(true, "tool")}>永远允许此工具</button>
+        <button type="button" disabled={busy} className="approve-always" onClick={() => onDecision(true, "effect")}>永远允许同类</button>
+        <button type="button" disabled={busy} className="reject" onClick={() => onDecision(false)}>拒绝</button>
       </div>
     </article>
   );

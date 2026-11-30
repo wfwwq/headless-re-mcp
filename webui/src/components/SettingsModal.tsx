@@ -2,6 +2,8 @@ import { FormEvent, useEffect, useState } from "react";
 import type { ApprovalGrants, ApprovalMode, ApprovalState } from "../agent/autonomy";
 import { api } from "../api/client";
 import { ApprovalModeOptions } from "./ApprovalModeControl";
+import { Dialog } from "./Dialog";
+import { describeError } from "../api/errors";
 
 type ProviderPublic = {
   id: string;
@@ -94,7 +96,7 @@ export function SettingsModal({
           }
         }
       } catch (reason) {
-        setError(String(reason));
+        setError(describeError(reason));
       }
     })();
   }, []);
@@ -111,7 +113,7 @@ export function SettingsModal({
       setMasked(saved.profile?.api_key_masked ?? masked);
       setNote("模型设置已保存到本机服务。");
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -126,7 +128,7 @@ export function SettingsModal({
       if (list[0] && !list.includes(model)) setModel(list[0]);
       setNote(list.length ? `探测到 ${list.length} 个模型。` : "接口没有返回模型列表。");
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -144,7 +146,7 @@ export function SettingsModal({
       applyPersonas(await api<PersonasResponse>("/api/agent/personas/select", { method: "POST", body: JSON.stringify({ id }) }));
       setNote("人设已切换。下一轮对话生效。");
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -158,7 +160,7 @@ export function SettingsModal({
       setPersonaPath("");
       setNote("已导入人设并设为当前。");
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -171,7 +173,7 @@ export function SettingsModal({
       applyPersonas(await api<PersonasResponse>("/api/agent/personas/import", { method: "POST", body: JSON.stringify({ title: file.name.replace(/\.md$/i, ""), content }) }));
       setNote(`已导入 ${file.name} 并设为当前。`);
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
@@ -188,15 +190,14 @@ export function SettingsModal({
       if (result.ida_home) setIdaHome(result.ida_home);
       setNote(result.ok ? "IDA 路径已写入配置。" : (result.message ?? "IDA 配置未成功。"));
     } catch (reason) {
-      setError(String(reason));
+      setError(describeError(reason));
     } finally {
       setBusy(false);
     }
   };
 
-  return <div className="modal-backdrop" role="presentation" onClick={onClose}>
-    <section className="modal wide" role="dialog" aria-modal="true" aria-label="模型与设置" onClick={(event) => event.stopPropagation()}>
-      <button className="modal-close" onClick={onClose}>×</button>
+  return <Dialog label="模型与设置" wide onClose={onClose}>
+      <button type="button" className="modal-close" onClick={onClose} aria-label="关闭">×</button>
       <h2>模型与设置</h2>
       <p>密钥只提交到本机回环服务。已保存的密钥不会回显到页面。</p>
       {note && <div className="findings-report">{note}</div>}
@@ -257,6 +258,5 @@ export function SettingsModal({
           onSelect={(mode) => onApprovalModeChange?.(mode)}
         />
       </div>
-    </section>
-  </div>;
+  </Dialog>;
 }

@@ -1,0 +1,284 @@
+/* ---------- 检查器 ---------- */
+
+.inspector {
+  flex: 0 0 372px;
+  width: 372px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  background: var(--surface-1);
+  border-left: 1px solid var(--line);
+}
+.inspector header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.inspector header strong { font-size: 14px; font-weight: 650; }
+.inspector h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 8px;
+  font-size: 11px;
+  color: var(--faint);
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.inspector h3::before {
+  content: "";
+  width: 12px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+}
+.inspector-chip {
+  display: inline-block;
+  margin-left: 8px;
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  background: var(--accent-soft);
+  color: var(--link);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+}
+.inspector-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-bottom: 14px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+}
+.inspector-tabs button {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: var(--radius-full);
+  padding: 5px 12px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.inspector-tabs button:hover { color: var(--text); }
+.inspector-tabs button.active {
+  color: var(--text);
+  background: var(--surface-3);
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+}
+.live-dot { color: var(--ok); font-size: 11px; font-weight: 600; }
+.live-dot.dormant { color: var(--warn); }
+.inspector details { border-top: 1px solid var(--line); padding: 10px 0; }
+.inspector summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+
+.event-list { margin-top: 4px; }
+.event { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+.event b { color: var(--text); font-weight: 600; }
+.event-list .event { display: block; padding: 0; border-top: 0; }
+.event-list .event summary {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  gap: 6px;
+  font-size: 12px;
+  border-radius: var(--radius-sm);
+  padding: 3px 4px;
+}
+.event-list .event summary:hover { background: var(--hover); color: var(--text); }
+.event-list .event pre {
+  margin: 6px 0;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 8px;
+}
+
+.inspector .findings, .inspector .desktop-pane { scroll-margin-top: 8px; }
+
+/* 检查器面板通用卡片 */
+.findings {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.findings-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.findings-count {
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius-full);
+  padding: 2px 8px;
+  background: var(--accent-soft);
+  color: var(--link);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+.findings-empty { color: var(--muted); font-size: 12px; padding: 4px 0; line-height: 1.55; }
+.findings-error {
+  padding: 8px 10px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.findings-report {
+  padding: 8px 10px;
+  border: 1px solid var(--ok-line);
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.findings-list { display: grid; gap: 4px; padding: 2px 0; }
+.finding {
+  display: grid;
+  grid-template-columns: minmax(70px, 30%) 1fr auto;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  align-items: center;
+}
+.finding b { color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+
+/* 次级按钮(检查器 / 弹窗工具条) */
+.modal-actions button,
+.file-button,
+.mcp-tabs button,
+.chip-row button,
+.findings-toolbar button,
+.finding button,
+.desktop-toolbar button {
+  border: 1px solid var(--line);
+  background: var(--surface-3);
+  color: var(--text);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 550;
+}
+.modal-actions button:hover:not(:disabled),
+.file-button:hover,
+.mcp-tabs button:hover:not(:disabled),
+.chip-row button:hover:not(:disabled),
+.findings-toolbar button:hover:not(:disabled),
+.finding button:hover:not(:disabled),
+.desktop-toolbar button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+}
+.desktop-toolbar button.primary,
+.findings-toolbar button.primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  border-color: transparent;
+  color: var(--accent-contrast);
+}
+.desktop-toolbar button:disabled,
+.findings-toolbar button:disabled,
+.modal-actions button:disabled { opacity: 0.4; cursor: default; }
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+  color: var(--muted);
+  font-size: 11px;
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-list { display: grid; gap: 2px; margin: 4px 0; max-height: 180px; overflow: auto; }
+.timeline-list div {
+  display: grid;
+  grid-template-columns: minmax(70px, 32%) 1fr;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--mono);
+  border-radius: var(--radius-sm);
+  padding: 3px 5px;
+}
+.timeline-list div:hover { background: var(--hover); }
+.timeline-list b { color: var(--text); overflow-wrap: anywhere; }
+
+/* ---------- 虚拟桌面监视 ---------- */
+
+.desktop-monitor { display: grid; gap: 8px; margin-top: 8px; }
+.desktop-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.desktop-toolbar label { margin-left: auto; color: var(--muted); font-size: 10px; }
+.desktop-mode {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  padding: 3px 8px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.desktop-mode.ready { color: var(--ok); background: var(--ok-soft); border-color: var(--ok-line); }
+.desktop-mode.paused { color: var(--warn); background: var(--warn-soft); border-color: var(--warn-line); }
+.desktop-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  font-family: var(--mono);
+}
+.desktop-error {
+  padding: 8px 10px;
+  border: 1px solid var(--danger-line);
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.desktop-degraded {
+  padding: 8px 10px;
+  border: 1px solid var(--warn-line);
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.desktop-preview {
+  min-height: 240px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--preview-bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.desktop-preview img { display: block; width: 100%; max-height: 280px; object-fit: contain; }
+.desktop-preview > div { display: grid; text-align: center; gap: 4px; padding: 16px; color: var(--muted); font-size: 12px; }
+.desktop-selection { display: grid; gap: 2px; font-size: 12px; }
+.desktop-selection span { color: var(--muted); }
+.desktop-windows { display: grid; gap: 4px; max-height: 160px; overflow: auto; }
+.desktop-windows button {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text);
+  padding: 7px 9px;
+  font-size: 12px;
+}
+.desktop-windows button:hover { border-color: var(--line); }
+.desktop-windows button.selected { border-color: var(--accent-line); background: var(--accent-soft); }
+.desktop-windows small { color: var(--muted); }
+.desktop-empty { color: var(--muted); font-size: 12px; padding: 10px 0; }
+.desktop-live-tag { margin-left: auto; font-size: 11px; color: var(--ok); font-weight: 600; }
+.desktop-pane { min-height: 0; }

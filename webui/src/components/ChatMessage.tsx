@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { prettyJson } from "../lib/markdown";
 import { MarkdownMessage } from "./MarkdownMessage";
 
@@ -15,7 +15,7 @@ type Props = {
   streaming?: boolean;
 };
 
-export function ChatMessage({ role, content, streaming = false }: Props) {
+export const ChatMessage = memo(function ChatMessage({ role, content, streaming = false }: Props) {
   const label = ROLE_LABEL[role] ?? role;
   const toolJson = role === "tool" ? prettyJson(content) : null;
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -23,11 +23,13 @@ export function ChatMessage({ role, content, streaming = false }: Props) {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
+    // Measuring on every delta reflows the transcript once per token.
+    if (streaming) return;
     setExpanded(false);
     const node = bodyRef.current;
     if (!node) return;
     setOverflows(node.scrollHeight > 360);
-  }, [content]);
+  }, [content, streaming]);
 
   return (
     <article className={`message ${role}`}>
@@ -44,9 +46,9 @@ export function ChatMessage({ role, content, streaming = false }: Props) {
       )}
     </article>
   );
-}
+});
 
-export function ThinkingMessage({ text = "" }: { text?: string }) {
+export const ThinkingMessage = memo(function ThinkingMessage({ text = "" }: { text?: string }) {
   return (
     <article className="message assistant thinking-msg">
       <span className="message-role">助手 · 思考中</span>
@@ -57,4 +59,4 @@ export function ThinkingMessage({ text = "" }: { text?: string }) {
       {text ? <pre className="thinking-body">{text}</pre> : null}
     </article>
   );
-}
+});
