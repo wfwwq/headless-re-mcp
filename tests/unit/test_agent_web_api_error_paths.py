@@ -26,6 +26,10 @@ from headless_re_mcp.config import Settings
 from headless_re_mcp.core.service import AnalysisService
 from headless_re_mcp.web.app import create_app
 
+# Each test builds a full app and service over a real TestClient, so the module
+# costs ~15s of the gate. It runs in the nightly workflow instead.
+pytestmark = pytest.mark.slow
+
 TOKEN = "web-secret"
 
 

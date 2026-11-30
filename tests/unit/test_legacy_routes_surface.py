@@ -18,6 +18,10 @@ from headless_re_mcp.core.service import AnalysisService
 from headless_re_mcp.web.app import create_app
 from headless_re_mcp.web.commands import WebCommandAdapter
 
+# Every test builds a full app and service over a real TestClient, so the module
+# costs ~16s of the gate. It runs in the nightly workflow instead.
+pytestmark = pytest.mark.slow
+
 TOKEN = "test-token-value-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
