@@ -74,6 +74,8 @@ dev = [
   "ruff>=0.9",
   "mypy>=1.14",
   "pip-audit>=2.10.1",
+  # The Windows unit job runs -n 4: the suite grew past a single-job budget.
+  "pytest-xdist>=3.6",
   "setuptools>=84.0.0",
 ]
 
