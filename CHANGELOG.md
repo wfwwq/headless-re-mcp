@@ -5,6 +5,26 @@ until 1.0 the tool surface may still change between minor versions.
 
 ## [Unreleased]
 
+### 工作台重构（界面层，无工具面变化）
+
+- **分层**：571 行的 `useWorkbench` 拆成会话、对话、审批、工作方向四个 hook，
+  App 拆成侧栏与对话两个组件；HTTP 调用统一走 `api()` 的错误映射，网络断开、
+  401、5xx 分别给出中文提示，不再把 `TypeError: Failed to fetch` 直接显示给用户。
+- **流式渲染**：消息组件加 memo，流式回复单独渲染。80 条历史消息下每 token 的
+  React 重渲从 89.5 ms 降到 0.79 ms（jsdom 实测），滚动不再跟着掉帧。
+- **响应式**：窗口窄于 1240px 时右栏改为抽屉（此前是 `display:none` 且没有开关，
+  笔记本 125% 缩放会永久丢失监视/事件/产物），窄于 900px 时左栏也改为抽屉。
+- **可访问性**：弹窗统一走 `Dialog`（Esc 关闭、焦点陷阱、打开时聚焦、关闭后归还焦点），
+  抽屉同样处理；补齐 31 个按钮缺失的 `type`，检查器标签页支持方向键与 `aria-controls`。
+- **交互补全**：对话可重命名（`PATCH /api/agent/threads/{id}` 支持 `title`）、可搜索、
+  删除需二次确认；超过 80 条的历史消息可加载更早的分页；错误提示可关闭；切换会话
+  期间的中断不再把上一轮的结束状态写进新对话。
+- **轮询**：五个面板定时器合并成 `usePolling`，标签页隐藏时暂停、失败指数退避
+  （上限 30s），面板不可见时不再空转。
+- **样式**：`styles.css` 拆成 tokens / base / layout / conversation / inspector /
+  overlays / content / landing / responsive 九层，硬编码颜色全部收进 token。
+- **工程化**：新增 eslint（`npm run lint`）并接入 CI。
+
 ## [0.3.0] - 2026-11-30
 
 本版把目标域从 PE 扩到 Android 与 Web，并把监控台重做成对话居中的 Agent 工作台；同时

@@ -163,8 +163,10 @@ worker 进程真正死亡时只上报不自动重启：重启后的调试器不�
 
 ### 无人值守（加壳分析默认开；完全访问是开关）
 
-监控台对话框右侧是两档：`请求批准`（写操作停下等人）和 `完全访问`（放开
-`state_change` + `file_write`）。`PUT /api/agent/autonomy` 传
+监控台对话框右侧的两档是 `请求批准`（写操作停下等人）和 `完全访问`（放开
+`state_change` + `file_write`）。界面读回的是整份策略，不只是 `mode`：默认配置里的
+32 个写工具与 `state_change` 会显示成第三种状态「自定义放行 N 项」，点开能看到具体
+放行了什么；从「自定义」选任一档会清空这些放行。`PUT /api/agent/autonomy` 传
 `{"mode":"request"|"full_access"}` 即可切换并持久化。
 
 未在 config/环境里写 autonomy 键时，`Settings.load()` 默认放开加壳 PE 分析所需的
@@ -220,7 +222,7 @@ agent 路由与 OpenAI 桥接拿到的是同一套策略；Web 那条直接调�
 
 ## 界面
 
-本机 Web 控制台：左侧是对话与会话，中间是 Agent 对话，右侧检查器显示页面预览、工具事件和产物。截图来自 Linux 上的 Web 工作方向；PE 的动态调试面板需要 Windows + IDA/x64dbg。
+本机 Web 控制台：左侧是对话与会话，中间是 Agent 对话，右侧检查器显示页面预览、工具事件和产物。窗口窄于 1240px 时右侧检查器收成抽屉，窄于 900px 时左侧列表也收成抽屉，功能不会因为窗口变小而消失。截图来自 Linux 上的 Web 工作方向；PE 的动态调试面板需要 Windows + IDA/x64dbg。
 
 ![工作台：左侧对话和会话列表，中间 Agent 对话，右侧检查器的网页预览与请求列表](docs/screenshots/01-workbench.png)
 
