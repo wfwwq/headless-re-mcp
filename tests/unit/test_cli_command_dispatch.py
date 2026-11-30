@@ -50,7 +50,7 @@ class _Report:
 def test_doctor_prints_json_and_returns_zero_when_ready(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli_module, "run_doctor", lambda _s: _Report(ready=True))
+    monkeypatch.setattr("headless_re_mcp.doctor.run_doctor", lambda _s: _Report(ready=True))
     code = cli_module._main(["doctor", "--json"])
     assert code == 0
     assert json.loads(capsys.readouterr().out)["ready"] is True
@@ -59,8 +59,8 @@ def test_doctor_prints_json_and_returns_zero_when_ready(
 def test_doctor_prints_human_report_by_default(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli_module, "run_doctor", lambda _s: _Report(ready=True))
-    monkeypatch.setattr(cli_module, "format_report", lambda _r: "HUMAN REPORT")
+    monkeypatch.setattr("headless_re_mcp.doctor.run_doctor", lambda _s: _Report(ready=True))
+    monkeypatch.setattr("headless_re_mcp.doctor.format_report", lambda _r: "HUMAN REPORT")
     code = cli_module._main(["doctor"])
     assert code == 0
     assert "HUMAN REPORT" in capsys.readouterr().out
@@ -69,7 +69,7 @@ def test_doctor_prints_human_report_by_default(
 def test_doctor_strict_returns_nonzero_when_not_ready(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli_module, "run_doctor", lambda _s: _Report(ready=False))
+    monkeypatch.setattr("headless_re_mcp.doctor.run_doctor", lambda _s: _Report(ready=False))
     code = cli_module._main(["doctor", "--json", "--strict"])
     assert code == 1
 
@@ -77,7 +77,7 @@ def test_doctor_strict_returns_nonzero_when_not_ready(
 def test_doctor_without_strict_returns_zero_even_when_not_ready(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli_module, "run_doctor", lambda _s: _Report(ready=False))
+    monkeypatch.setattr("headless_re_mcp.doctor.run_doctor", lambda _s: _Report(ready=False))
     code = cli_module._main(["doctor", "--json"])
     assert code == 0
 
@@ -88,12 +88,14 @@ def test_doctor_without_strict_returns_zero_even_when_not_ready(
 def test_gate_xdbg_reports_a_gate_that_raises(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli_module, "is_windows_host", lambda: True)
+    monkeypatch.setattr("headless_re_mcp.platform_support.is_windows_host", lambda: True)
 
     def _boom(executable: Any, architecture: Any, *, timeout: float) -> Any:
         raise OSError("gate crashed")
 
-    monkeypatch.setattr(cli_module, "run_command_loop_gate", _boom)
+    monkeypatch.setattr(
+        "headless_re_mcp.backends.x64dbg.gate.run_command_loop_gate", _boom
+    )
     code = cli_module._main(["gate-xdbg", "--architecture", "x86"])
     payload = json.loads(capsys.readouterr().out)
     assert code == 1

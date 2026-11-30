@@ -5,15 +5,12 @@ import json
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from headless_re_mcp.backends.x64dbg.gate import run_command_loop_gate
 from headless_re_mcp.config import Settings
-from headless_re_mcp.core.models import Architecture
-from headless_re_mcp.doctor import format_report, run_doctor
-from headless_re_mcp.platform_support import (
-    is_windows_host,
-    unsupported_on_platform_details,
-)
+
+if TYPE_CHECKING:
+    from headless_re_mcp.core.models import Architecture
 
 
 def _keep_routine_logs_off_the_pipe(logger_name: str = "") -> None:
@@ -149,6 +146,16 @@ def _run_xdbg_gates(
     *,
     timeout: float,
 ) -> int:
+    # Deferred: the x64dbg gate is a Windows-only subcommand, and its import
+    # reaches the x64dbg client, the process-tree helpers, and the pydantic
+    # models -- ~100ms that every other command would pay for nothing.
+    from headless_re_mcp.backends.x64dbg.gate import run_command_loop_gate
+    from headless_re_mcp.core.models import Architecture
+    from headless_re_mcp.platform_support import (
+        is_windows_host,
+        unsupported_on_platform_details,
+    )
+
     results: list[dict[str, object]] = []
     if not is_windows_host():
         details = unsupported_on_platform_details("x64dbg")
@@ -237,11 +244,15 @@ def _main(argv: Sequence[str] | None = None) -> int:
     settings = Settings.load(args.config)
 
     if args.command == "doctor":
+        from headless_re_mcp.doctor import format_report, run_doctor
+
         report = run_doctor(settings)
         print(report.to_json() if args.json else format_report(report))
         return 1 if args.strict and not report.ready else 0
 
     if args.command == "gate-xdbg":
+        from headless_re_mcp.core.models import Architecture
+
         architectures = (
             (Architecture.X86, Architecture.X64)
             if args.architecture == "all"
