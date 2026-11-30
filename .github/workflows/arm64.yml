@@ -1,0 +1,207 @@
+# Real aarch64 gate — platform assumptions, run on actual arm64 hardware.
+#
+# Every other job in this repository runs on x64. A test that hardcodes the
+# host architecture therefore stays green until somebody runs it on an ARM box,
+# and the failure then reads as "works on my machine". Today that is
+# scripts/install-linux.sh (its `uname -m` gate accepts x86_64 only) and the
+# support policy in src/headless_re_mcp/platform_support.py (the Linux "core"
+# scope is claimed for x86_64 only), so this workflow is expected to be red on
+# main until the policy or the tests catch up with it. A red run here is the
+# signal the job exists for, not a flake: the three cases that assert x86_64
+# behavior and fail on aarch64 today are named at the end of this header.
+#
+# Runner: `ubuntu-24.04-arm` is GitHub's hosted Linux arm64 image. arm64
+# standard runners are free in public repositories (4 vCPU) and available in
+# private repositories since 2026-01-29 (2 vCPU). A `runs-on` label that no
+# runner offers does not fail a job: the job waits for a runner and is
+# cancelled 24h later, which on a pull request reads as a check stuck in
+# "queued". The preflight below can therefore skip the job with a notice
+# instead, and takes two repository variables as escape hatches:
+#
+#   ARM64_RUNNER_LABEL  Label or JSON array to use instead of
+#                       ubuntu-24.04-arm, e.g. '["self-hosted","linux","arm64"]'.
+#                       This is the fallback for a GHES instance, or for an org
+#                       that disables arm64 hosted runners.
+#   ARM64_CI            "off" skips the job with a notice.
+#
+# Known failures on a real aarch64 host, from the policy as currently written:
+#   tests/unit/test_linux_platform_support.py::test_linux_installer_resolves_repo_independently_of_working_directory
+#   tests/unit/test_linux_platform_support.py::test_linux_readiness_reports_core_platform_scope
+#   tests/unit/test_doctor.py::test_linux_doctor_requires_only_portable_core
+name: arm64
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preflight:
+    name: Resolve arm64 runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      enabled: ${{ steps.resolve.outputs.enabled }}
+      runner: ${{ steps.resolve.outputs.runner }}
+    steps:
+      - id: resolve
+        env:
+          SERVER_URL: ${{ github.server_url }}
+          ARM64_CI: ${{ vars.ARM64_CI }}
+          ARM64_RUNNER_LABEL: ${{ vars.ARM64_RUNNER_LABEL }}
+        run: |
+          set -euo pipefail
+          runner=""
+          if [[ "${ARM64_CI}" == "off" ]]; then
+            reason="ARM64_CI is set to off"
+          elif [[ -n "${ARM64_RUNNER_LABEL}" ]]; then
+            # Bare label or JSON array; the array form is what a multi-label
+            # self-hosted runner needs, and fromJSON in the job consumes both.
+            if [[ "${ARM64_RUNNER_LABEL}" == \[* ]]; then
+              runner="${ARM64_RUNNER_LABEL}"
+            else
+              runner="[\"${ARM64_RUNNER_LABEL}\"]"
+            fi
+            reason="ARM64_RUNNER_LABEL is set"
+          elif [[ "${SERVER_URL}" != "https://github.com" ]]; then
+            reason="arm64 hosted labels exist on github.com only (server is ${SERVER_URL})"
+          else
+            runner='["ubuntu-24.04-arm"]'
+            reason="GitHub-hosted arm64 runner"
+          fi
+
+          if [[ -n "${runner}" ]]; then
+            echo "enabled=true" >> "${GITHUB_OUTPUT}"
+            echo "runner=${runner}" >> "${GITHUB_OUTPUT}"
+            echo "::notice::arm64 job enabled: ${reason} (${runner})"
+          else
+            echo "enabled=false" >> "${GITHUB_OUTPUT}"
+            # Never used, because the job is skipped by `if`; a label rather
+            # than an empty array so an evaluated-by-accident runs-on is inert
+            # instead of a workflow error.
+            echo 'runner=["ubuntu-latest"]' >> "${GITHUB_OUTPUT}"
+            echo "::notice title=arm64 job skipped::${reason}. Set the ARM64_RUNNER_LABEL repository variable to an arm64 runner label to run it."
+          fi
+
+  arm64:
+    name: Platform tests on aarch64
+    needs: preflight
+    if: needs.preflight.outputs.enabled == 'true'
+    runs-on: ${{ fromJSON(needs.preflight.outputs.runner) }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Confirm the runner is arm64
+        run: |
+          # The architecture is the whole point: on an x64 runner every
+          # platform test passes and proves nothing.
+          arch="$(uname -m)"
+          echo "uname -m: ${arch}"
+          if [[ "${arch}" != "aarch64" ]]; then
+            echo "::error::expected an aarch64 runner, got ${arch}"
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install package
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[test,web]"
+          # `build` is not part of the dev extra; the wheel step needs it.
+          python -m pip install build
+
+      - name: Platform policy tests
+        # The full unit suite stays in ci.yml on x64. This is the slice that
+        # asserts host facts (support policy, doctor probes, readiness,
+        # health, the Linux installer, config discovery), which is the slice
+        # that answers differently on arm64. -rs prints skip reasons so a
+        # suite that skipped the platform cases cannot read as a pass.
+        timeout-minutes: 10
+        run: |
+          python -m pytest \
+            tests/unit/test_platform_support_policy.py \
+            tests/unit/test_linux_platform_support.py \
+            tests/unit/test_doctor.py \
+            tests/unit/test_doctor_probe_edges.py \
+            tests/unit/test_doctor_optional_tool_probes.py \
+            tests/unit/test_health_config.py \
+            tests/unit/test_health_monitor.py \
+            tests/unit/test_health_sweep_failure.py \
+            tests/unit/test_installer.py \
+            tests/unit/test_installer_paths.py \
+            tests/unit/test_installer_setup.py \
+            tests/unit/test_cli_command_dispatch.py \
+            tests/unit/test_package_main_entrypoint.py \
+            tests/unit/test_config_discovery_paths.py \
+            tests/unit/test_unattended_resource_bounds.py \
+            tests/unit/test_web_launch.py \
+            -q -rs --tb=short --timeout=120 --junitxml=junit-arm64.xml
+
+      - name: Name the failing cases
+        if: failure()
+        # The step log already names them, but a PR check that lists the test
+        # that failed saves reading 400 lines of pytest output to find out.
+        run: |
+          python - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          def escape(value: str) -> str:
+              return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+          report = Path("junit-arm64.xml")
+          if report.exists():
+              rows = []
+              for case in ET.parse(report).iter("testcase"):
+                  for node in (*case.findall("failure"), *case.findall("error")):
+                      # A dot rather than "::": the workflow command parses its
+                      # properties up to the first "::", so the title cannot
+                      # carry one.
+                      name = f"{case.get('classname', '?')}.{case.get('name', '?')}"
+                      message = " ".join((node.get("message") or "").split())[:300]
+                      print(f"::error title={escape(name.replace(',', ';'))}::{escape(message)}")
+                      rows.append(f"| `{name}` | {message.replace('|', '/')} |")
+              if rows:
+                  with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as stream:
+                      stream.write("### aarch64 platform failures\n\n| test | message |\n| --- | --- |\n")
+                      stream.write("\n".join(rows) + "\n")
+                      stream.write("\nThese are host facts, not flakes: the job exists to surface them.\n")
+          PY
+
+      - name: Build a wheel
+        timeout-minutes: 5
+        run: |
+          python -m build --wheel
+          ls -l dist
+
+      - name: Upload the wheel
+        uses: actions/upload-artifact@v7
+        with:
+          name: wheel-aarch64
+          path: dist/*.whl
+          if-no-files-found: error
+
+      - name: Import the built wheel on arm64
+        # A wheel that builds but cannot import is the failure mode a
+        # pure-Python project hits when a dependency turns out to be
+        # architecture-specific. --no-deps keeps this to the artifact itself.
+        run: |
+          python -m venv "${RUNNER_TEMP}/wheelcheck"
+          "${RUNNER_TEMP}/wheelcheck/bin/python" -m pip install -q --no-deps dist/*.whl
+          "${RUNNER_TEMP}/wheelcheck/bin/python" -c \
+            "import json; from headless_re_mcp.platform_support import runtime_platform_report; print(json.dumps(runtime_platform_report(), indent=2))"
