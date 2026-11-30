@@ -1,0 +1,92 @@
+# Nightly full-suite run — the home of the `slow` tests.
+#
+# The per-push gate (ci.yml) runs `pytest -m "not slow"` so a PR is not held
+# behind soak and resource-bound tests that only prove themselves over long
+# runs. Those tests still have to run somewhere, or a bounded-buffer regression
+# would ship untested: this workflow runs the whole unit suite, slow included,
+# once a day on both Linux and Windows.
+#
+# Windows is allowed to fail without blocking the Linux job: the Windows
+# runner is where the suite is slowest and flakiest, and a red Windows job
+# should not hide a green Linux result. The failure is still visible in the
+# run's job list and in the uploaded coverage artifact.
+name: nightly
+
+on:
+  schedule:
+    # 18:00 UTC, daily. Chosen so the run lands outside the working day in
+    # both Europe and the US and does not compete with PR gates for runners.
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  # A nightly run is not cancelled by the next one: a suite that takes close
+  # to the timeout would otherwise never finish if runs overlapped.
+  cancel-in-progress: false
+
+jobs:
+  linux-nightly:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install package
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[test,dev,web]"
+
+      - name: Full unit suite including slow tests
+        # No `-m` filter: this is the only place the slow tests run. The
+        # per-test budget is 300s rather than the gate's 120s because a soak
+        # test legitimately owns its time; the 120-minute job ceiling is the
+        # backstop for a genuine hang. -rs prints every skip reason.
+        timeout-minutes: 110
+        run: python -m pytest tests/unit -q -rs --tb=short --timeout=300 --cov --cov-report=term --cov-report=xml
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-nightly-linux
+          path: coverage.xml
+          if-no-files-found: warn
+
+  windows-nightly:
+    runs-on: windows-latest
+    # The Windows runner is the slowest and most flake-prone; a red Windows
+    # result must not block the Linux job or mark the whole nightly run failed.
+    # This is deliberately nightly-only: the per-push gate stays strict.
+    continue-on-error: true
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install package
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[test,dev,web]"
+
+      - name: Full unit suite including slow tests
+        timeout-minutes: 110
+        run: python -m pytest tests/unit -q -rs --tb=short --timeout=300 --cov --cov-report=term --cov-report=xml
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-nightly-windows
+          path: coverage.xml
+          if-no-files-found: warn
