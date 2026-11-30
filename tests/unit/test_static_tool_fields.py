@@ -909,7 +909,7 @@ def test_static_open_description_names_backend_reused_session() -> None:
         / "src"
         / "headless_re_mcp"
         / "core"
-        / "service.py"
+        / "service_backends.py"
     ).read_text(encoding="utf-8")
     start = service.index("def _open_backend")
     chunk = service[start : service.index("def _abandon_open", start)]
@@ -936,10 +936,10 @@ def test_session_close_description_names_already_closed_not_closed() -> None:
         / "src"
         / "headless_re_mcp"
         / "core"
-        / "service.py"
+        / "service_backends.py"
     ).read_text(encoding="utf-8")
     start = service.index("def _close_session")
-    chunk = service[start : service.index("def record_artifact", start)]
+    chunk = service[start : service.index("def close_all", start)]
     assert '"already_closed": True' in chunk
     assert '"already_closed": False' in chunk
     assert '"session":' in chunk

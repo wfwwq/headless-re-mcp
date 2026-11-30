@@ -1,36 +1,28 @@
 from __future__ import annotations
 
-import json
-import os
-import shutil
-import tempfile
+import os as os  # noqa: F401 - re-exported; the x64dbg factory reads it here
 from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from math import isfinite
-from pathlib import Path
-from threading import Event, RLock
+from threading import Event
 from time import monotonic, sleep
-from typing import Any, Literal, Protocol, cast
-from uuid import uuid4
+from typing import Any, Literal, cast
 
 from headless_re_mcp.backends.adb import AdbBackend
-from headless_re_mcp.backends.apk import ApkClient
-from headless_re_mcp.backends.ida.client import IdaWorkerClient, IdaWorkerError
+from headless_re_mcp.backends.ida.client import IdaWorkerError
 from headless_re_mcp.backends.proxy import ProxyBackend
 from headless_re_mcp.backends.web import WebBackend
-from headless_re_mcp.backends.x64dbg.client import XdbgClient, XdbgRpcError
+from headless_re_mcp.backends.x64dbg.client import XdbgClient as XdbgClient
+from headless_re_mcp.backends.x64dbg.client import XdbgRpcError
 from headless_re_mcp.backends.x64dbg.stealth import (
-    DEFAULT_PROFILE_ID,
-    X64_FORBIDDEN_PROFILES,
-    StealthError,
-    apply_profile,
-    canonical_profile_id,
-    inspect_layout,
-    layout_for_headless,
-    profile_id_for_section,
-    stealth_hint_profile,
-    summarize_settings,
+    apply_profile as apply_profile,
+)
+from headless_re_mcp.backends.x64dbg.stealth import (
+    inspect_layout as inspect_layout,
+)
+from headless_re_mcp.backends.x64dbg.stealth import (
+    stealth_hint_profile as stealth_hint_profile,
 )
 from headless_re_mcp.config import Settings
 from headless_re_mcp.core.addressing import (
@@ -47,8 +39,10 @@ from headless_re_mcp.core.application_services import (
     InteractionApplicationService,
     RuntimeApplicationService,
 )
-from headless_re_mcp.core.event_drain import EventDrainPump, drain_native_into_log
-from headless_re_mcp.core.event_log import PersistentDebugEventLog
+from headless_re_mcp.core.event_drain import drain_native_into_log
+from headless_re_mcp.core.event_log import (
+    PersistentDebugEventLog as PersistentDebugEventLog,
+)
 from headless_re_mcp.core.events import (
     DEFAULT_DEBUG_EVENT_BATCH,
     MAX_DEBUG_EVENT_BATCH,
@@ -61,18 +55,14 @@ from headless_re_mcp.core.limits import (
     MAX_WORKFLOW_TIMEOUT,
 )
 from headless_re_mcp.core.models import (
-    Architecture,
-    BackendHandle,
     BackendKind,
     ModuleSelector,
     Result,
     RpcError,
-    Session,
     SessionState,
     TargetKind,
-    TargetMismatch,
 )
-from headless_re_mcp.core.readiness import readiness_report
+from headless_re_mcp.core.readiness import readiness_report as readiness_report
 from headless_re_mcp.core.repository import AnalysisRepository, SqliteAnalysisRepository
 from headless_re_mcp.core.results import _failure, _success
 from headless_re_mcp.core.retention import (
@@ -82,14 +72,53 @@ from headless_re_mcp.core.retention import (
 )
 from headless_re_mcp.core.runtime_state import (
     BackendRuntimeOwner,
-    BackendRuntimePhase,
-    DebuggeeSnapshot,
     DebuggeeStateOwner,
     TraceStateOwner,
     UnpackStateOwner,
     WorkflowStateOwner,
 )
 from headless_re_mcp.core.service_apk import ApkAnalysisMixin
+from headless_re_mcp.core.service_artifacts import (
+    ArtifactsMixin,
+)
+from headless_re_mcp.core.service_artifacts import (
+    _exeinfope_log_path as _exeinfope_log_path,
+)
+from headless_re_mcp.core.service_artifacts import (
+    _is_safe_session_segment as _is_safe_session_segment,
+)
+from headless_re_mcp.core.service_artifacts import (
+    _session_artifact_roots as _session_artifact_roots,
+)
+from headless_re_mcp.core.service_artifacts import (
+    _session_owns_artifact_path as _session_owns_artifact_path,
+)
+from headless_re_mcp.core.service_artifacts import (
+    _write_die_artifact as _write_die_artifact,
+)
+from headless_re_mcp.core.service_artifacts import (
+    _write_exeinfope_artifact as _write_exeinfope_artifact,
+)
+from headless_re_mcp.core.service_backends import (
+    BackendsMixin,
+    DynamicWorkerFactory,
+    StaticWorkerFactory,
+    _create_ida_worker,
+    _create_xdbg_worker,
+    _session_json,
+)
+from headless_re_mcp.core.service_backends import (
+    BackendWorker as BackendWorker,
+)
+from headless_re_mcp.core.service_backends import (
+    DynamicWorker as DynamicWorker,
+)
+from headless_re_mcp.core.service_backends import (
+    StaticWorker as StaticWorker,
+)
+from headless_re_mcp.core.service_backends import (
+    _BackendRuntime as _BackendRuntime,
+)
 from headless_re_mcp.core.service_detect import DetectAnalysisMixin
 from headless_re_mcp.core.service_device import DeviceAnalysisMixin
 from headless_re_mcp.core.service_dotnet import DotnetAnalysisMixin
@@ -98,13 +127,15 @@ from headless_re_mcp.core.service_ext import (
     _DEBUG_EVENT_BUDGET_PER_BATCH,
     ExtAnalysisMixin,
     _timeline_append,
-    note_session_closed,
     note_session_created,
 )
 from headless_re_mcp.core.service_frida import FridaDeviceMixin
+from headless_re_mcp.core.service_health import HealthMixin
 from headless_re_mcp.core.service_jsre import JsReAnalysisMixin
 from headless_re_mcp.core.service_proxy import ProxyAnalysisMixin
+from headless_re_mcp.core.service_recovery import RecoveryMixin
 from headless_re_mcp.core.service_static import StaticAnalysisMixin
+from headless_re_mcp.core.service_stealth import StealthMixin
 from headless_re_mcp.core.service_trace import (
     TraceMixin,
     _instruction_pointer,
@@ -118,7 +149,6 @@ from headless_re_mcp.core.service_workflow import WorkflowAnalysisMixin
 from headless_re_mcp.core.service_workspace import WorkspaceMixin
 from headless_re_mcp.core.session import (
     InvalidStateTransition,
-    SessionNotFound,
     SessionRegistry,
     hydrate_persisted_sessions,
 )
@@ -130,13 +160,10 @@ from headless_re_mcp.detection.exeinfope import (
     ExeinfopeScanResult,
     scan_with_exeinfope,
 )
-from headless_re_mcp.doctor import run_doctor
 from headless_re_mcp.dotnet.de4dot import run_de4dot
 from headless_re_mcp.dotnet.net_reactor_slayer import (
     run_net_reactor_slayer,
 )
-from headless_re_mcp.platform_support import unsupported_on_platform_details
-from headless_re_mcp.telemetry import telemetry_log_path
 from headless_re_mcp.unpack.scylla import (
     run_scylla,
 )
@@ -176,78 +203,16 @@ from headless_re_mcp.workflows.runtime import (
     WorkflowRunStatus,
     WorkflowRuntime,
     advance_workflow_runtime,
-    create_workflow_runtime,
     fail_workflow_runtime,
 )
 
 JsonObject = dict[str, Any]
 
 
-class BackendWorker(Protocol):
-    @property
-    def pid(self) -> int: ...
-
-    @property
-    def capabilities(self) -> frozenset[str]: ...
-
-    @property
-    def metadata(self) -> JsonObject: ...
-
-    def request(
-        self,
-        command: str,
-        params: JsonObject | None = None,
-        *,
-        timeout: float = 120.0,
-    ) -> JsonObject: ...
-
-    def close(self, *, timeout: float = 15.0) -> None: ...
-
-    def terminate(self) -> None: ...
-
-
-class DynamicWorker(BackendWorker, Protocol):
-    def read_events(
-        self,
-        cursor: int,
-        *,
-        limit: int = 100,
-        timeout: float = 10.0,
-    ) -> DebugEventBatch: ...
-
-    def wait_for_state(
-        self,
-        states: set[str],
-        *,
-        timeout: float = 30.0,
-        after_event_sequence: int | None = None,
-        transition_event_kinds: frozenset[str] = frozenset(),
-    ) -> JsonObject: ...
-
-
-StaticWorker = BackendWorker
-StaticWorkerFactory = Callable[[Session, Settings], BackendWorker]
-DynamicWorkerFactory = Callable[[Session, Settings], DynamicWorker]
 DieScanner = Callable[..., DieScanResult]
 ExeinfopeScanner = Callable[..., ExeinfopeScanResult]
 UpxTester = Callable[..., UpxResult]
 UpxUnpacker = Callable[..., UpxResult]
-
-
-@dataclass(slots=True)
-class _BackendRuntime:
-    worker: BackendWorker
-    lock: RLock = field(default_factory=RLock)
-    event_cursor: DebugEventCursor | None = None
-    # Drain cursor runs ahead of event_cursor and fills event_log for true replay.
-    drain_cursor: DebugEventCursor | None = None
-    event_log: PersistentDebugEventLog | None = None
-    event_drain_pump: EventDrainPump | None = None
-    drain_lock: RLock = field(default_factory=RLock)
-    consume_peek_cursor: int | None = None
-    # Set when an event batch reports dropped>0; cleared by a fresh modules.list.
-    snapshot_resync_required: bool = False
-    navigation_cancel: Event = field(default_factory=Event)
 
 
 @dataclass(slots=True)
@@ -337,6 +302,11 @@ class AnalysisService(
     ProxyAnalysisMixin,
     WorkspaceMixin,
     ExtAnalysisMixin,
+    RecoveryMixin,
+    BackendsMixin,
+    StealthMixin,
+    ArtifactsMixin,
+    HealthMixin,
 ):
     def __init__(
         self,
@@ -417,9 +387,6 @@ class AnalysisService(
             trace_state=self._trace_owner,
         )
 
-    def doctor(self) -> Result[JsonObject]:
-        return _success(run_doctor(self.settings).to_dict())
-
     def create_session(self, binary: str, target: str | None = None) -> Result[JsonObject]:
         try:
             kind = TargetKind(target) if target else None
@@ -465,16 +432,6 @@ class AnalysisService(
     def open_static(self, session_id: str) -> Result[JsonObject]:
         return self.services.runtime.open_static(session_id)
 
-    def _open_static(self, session_id: str) -> Result[JsonObject]:
-        return self._open_backend(
-            session_id,
-            kind=BackendKind.IDA,
-            metadata_key="static",
-            worker_prefix="ida",
-            endpoint_scheme="stdio",
-            factory=self._static_worker_factory,
-        )
-
     def open_dynamic(self, session_id: str) -> Result[JsonObject]:
         try:
             already_open = session_id in self._runtime_owner.active_session_ids(
@@ -497,487 +454,8 @@ class AnalysisService(
             )
         return opened
 
-    def session_recover(
-        self,
-        session_id: str,
-        backends: list[str] | None = None,
-    ) -> Result[JsonObject]:
-        """Re-open backends whose worker process died, without resuming execution.
-
-        Recovery is deliberate rather than implicit: a crashed dynamic backend
-        comes back attached to nothing, so the caller decides whether to relaunch.
-        Live backends are kept as-is, and by default only backends this session
-        already had are restored.
-        """
-        try:
-            session = self.registry.get(session_id)
-            if session.state in {SessionState.CLOSING, SessionState.CLOSED}:
-                raise InvalidStateTransition(
-                    f"session cannot be recovered in {session.state.value} state"
-                )
-            if backends:
-                requested = _recover_backend_kinds(backends)
-            else:
-                # A crashed backend is dropped from session.backends, so the
-                # runtime phase is the only durable "this died" signal.
-                attached = set(session.backends)
-                requested = tuple(
-                    kind
-                    for kind in (BackendKind.IDA, BackendKind.X64DBG)
-                    if kind in attached
-                    or self._runtime_owner.phase(session_id, kind)
-                    is BackendRuntimePhase.FAILED
-                )
-            if session.state is SessionState.FAILED:
-                # FAILED is terminal by design, so recovery rebuilds the session
-                # instead of quietly reviving one whose invariants already broke.
-                return self._recover_by_replacement(
-                    session_id,
-                    str(session.locator or session.binary or ""),
-                    requested,
-                )
-
-            entries: list[JsonObject] = []
-            for kind in requested:
-                backend = self._runtime_owner.get(session_id, kind)
-                if backend is not None and self._worker_is_alive(backend):
-                    entries.append(self._restore_backend_transport(kind, backend))
-                    continue
-                if backend is not None:
-                    # A worker can die without anything having called into it, so
-                    # the runtime is still registered and reconnecting would say
-                    # "kept" about a process that no longer exists. IDA makes this
-                    # unmissable: its transport is the worker's own pipes, so there
-                    # is nothing to rebuild and the caller would be told the
-                    # session recovered right before the next call fails.
-                    self._discard_dead_runtime(session_id, kind)
-                entries.append(self._reopen_backend(session_id, kind))
-            return self._recover_outcome(
-                {
-                    "backends": entries,
-                    "requested": [kind.value for kind in requested],
-                    "replaced": False,
-                    "session_id": session_id,
-                    "recovered": sum(
-                        1
-                        for item in entries
-                        if item["action"] in {"reopened", "reconnected"} and item["ok"]
-                    ),
-                    "kept": sum(1 for item in entries if item["action"] == "kept"),
-                    "failed": sum(1 for item in entries if not item["ok"]),
-                },
-                session_id=session_id,
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    @staticmethod
-    def _recover_outcome(payload: JsonObject, *, session_id: str) -> Result[JsonObject]:
-        """Fail the envelope when any requested backend did not come back.
-
-        Callers that only read ``ok`` used to treat a replacement with
-        ``failed > 0`` as recovered and keep issuing calls against a dead id.
-        """
-        try:
-            failed = int(payload.get("failed") or 0)
-        except (TypeError, ValueError):
-            failed = 0
-        if failed <= 0:
-            return _success(payload, session_id=session_id)
-        return Result[JsonObject](
-            ok=False,
-            data=payload,
-            error=RpcError(
-                code="recovery_failed",
-                message=f"recovery finished with {failed} failed backend(s)",
-                details={"session_id": session_id, "failed": failed},
-                retryable=True,
-            ),
-            meta={"session_id": session_id},
-        )
-
-    @staticmethod
-    def _worker_is_alive(runtime: _BackendRuntime) -> bool:
-        """Treat a worker that reports no exit code as running.
-
-        A backend that does not expose ``exit_code`` cannot be judged dead, and
-        inventing a death would tear down a session that is working.
-        """
-        return getattr(runtime.worker, "exit_code", None) is None
-
-    def _discard_dead_runtime(self, session_id: str, kind: BackendKind) -> None:
-        """Drop the registration of a worker whose process is gone.
-
-        Unlike ``_fail_runtime`` this leaves the session state alone: recovery is
-        about to open a replacement, and moving the session to FAILED here would
-        make the very next open refuse to run.
-        """
-        runtime = self._runtime_owner.pop(session_id, kind)
-        if runtime is None:
-            return
-        if kind == BackendKind.X64DBG:
-            self._stop_event_drain(runtime)
-        with suppress(BaseException):
-            runtime.worker.terminate()
-        if kind == BackendKind.X64DBG:
-            self._workflow_owner.clear(session_id)
-            self._finalize_trace_after_worker_loss(session_id, reason="worker_died")
-        self._health.forget(session_id)
-        with suppress(KeyError, InvalidStateTransition):
-            self.registry.detach_backend(session_id, kind)
-
-    @staticmethod
-    def _restore_backend_transport(kind: BackendKind, runtime: _BackendRuntime) -> JsonObject:
-        """Rebuild a live backend's dropped connection, or report it as healthy.
-
-        A transport fault kills the connection but not the worker, so the
-        backend is still registered. Reporting it as kept would leave the caller
-        with a session that fails every later call and a recovery tool that
-        claims there was nothing to do.
-        """
-        worker = runtime.worker
-        reconnect = getattr(worker, "reconnect", None)
-        connected = getattr(worker, "transport_connected", True)
-        if connected or not callable(reconnect):
-            return {"backend": kind.value, "action": "kept", "ok": True}
-        entry: JsonObject = {"backend": kind.value, "action": "reconnected", "ok": True}
-        try:
-            reconnect()
-        except BaseException as exc:  # noqa: BLE001 - reported per backend
-            entry["ok"] = False
-            entry["error"] = {"code": type(exc).__name__, "message": str(exc)}
-        return entry
-
-    def _reopen_backend(self, session_id: str, kind: BackendKind) -> JsonObject:
-        opened = (
-            self.open_static(session_id)
-            if kind == BackendKind.IDA
-            else self.open_dynamic(session_id)
-        )
-        entry: JsonObject = {
-            "backend": kind.value,
-            "action": "reopened",
-            "ok": bool(opened.ok),
-        }
-        if not opened.ok and opened.error is not None:
-            entry["error"] = opened.error.model_dump(mode="json")
-        return entry
-
-    def _recover_by_replacement(
-        self,
-        session_id: str,
-        binary: str,
-        requested: tuple[BackendKind, ...],
-    ) -> Result[JsonObject]:
-        """Rebuild a failed session as a fresh one over the same binary."""
-        # Snapshot facts first: close_session may trim the old id, and a
-        # surviving IDA worker still holds the database lock until that close.
-        knowledge = self.services.artifacts.list_knowledge(session_id, limit=500)
-        with suppress(BaseException):
-            self.close_session(session_id)
-        created = self.create_session(binary)
-        if not created.ok or created.data is None:
-            return created
-        payload = created.data.get("session")
-        if not isinstance(payload, dict):
-            raise XdbgRpcError(
-                "rpc_protocol_error",
-                "session creation did not return a session object",
-            )
-        replacement_id = str(payload["id"])
-        self._rebind_recovered_knowledge(knowledge, replacement_id)
-        entries: list[JsonObject] = []
-        for kind in requested:
-            if entries and not entries[-1]["ok"]:
-                # One failed backend marks the whole session failed, so opening
-                # the next one would only add a confusing cascade error.
-                entries.append(
-                    {
-                        "backend": kind.value,
-                        "action": "skipped",
-                        "ok": False,
-                        "reason": "an earlier backend failed, leaving the session unusable",
-                    }
-                )
-                continue
-            entries.append(self._reopen_backend(replacement_id, kind))
-        return self._recover_outcome(
-            {
-                "backends": entries,
-                "requested": [kind.value for kind in requested],
-                "replaced": True,
-                "previous_session_id": session_id,
-                "session_id": replacement_id,
-                "recovered": sum(1 for item in entries if item["ok"]),
-                "kept": 0,
-                "failed": sum(1 for item in entries if not item["ok"]),
-            },
-            session_id=replacement_id,
-        )
-
-    def _rebind_recovered_knowledge(
-        self,
-        snapshot: JsonObject,
-        replacement_id: str,
-    ) -> None:
-        """Replay facts onto the replacement id after a FAILED session rebuild."""
-        entries = snapshot.get("entries")
-        if not isinstance(entries, list):
-            return
-        for item in entries:
-            if not isinstance(item, dict):
-                continue
-            kind = item.get("kind")
-            key = item.get("key")
-            value = item.get("value")
-            if not isinstance(kind, str) or not isinstance(key, str):
-                continue
-            payload = value if isinstance(value, dict) else {}
-            with suppress(BaseException):
-                self.services.artifacts.record_knowledge(
-                    session_id=replacement_id,
-                    kind=kind,
-                    key=key,
-                    value=payload,
-                )
-
-    def _open_dynamic(self, session_id: str) -> Result[JsonObject]:
-        return self._open_backend(
-            session_id,
-            kind=BackendKind.X64DBG,
-            metadata_key="dynamic",
-            worker_prefix="x64dbg",
-            endpoint_scheme="xdbg-rpc",
-            factory=self._dynamic_worker_factory,
-        )
-
-    def _open_backend(
-        self,
-        session_id: str,
-        *,
-        kind: BackendKind,
-        metadata_key: str,
-        worker_prefix: str,
-        endpoint_scheme: str,
-        factory: StaticWorkerFactory,
-    ) -> Result[JsonObject]:
-        opening_session = False
-        try:
-            # Claim under the lock, then let go of it. begin_open is itself the
-            # atomic claim, so holding the service-wide lock across the launch
-            # bought nothing and cost everything else its turn: an IDA worker has
-            # 300 seconds to start, and every other session's open and close
-            # waited behind it.
-            with self._lock:
-                session = self.registry.get(session_id)
-                existing = self._runtime_owner.get(session_id, kind)
-                if existing is not None:
-                    if session.state in {
-                        SessionState.CLOSING,
-                        SessionState.CLOSED,
-                        SessionState.FAILED,
-                    }:
-                        raise InvalidStateTransition(
-                            f"cannot reuse {kind.value} in {session.state.value} state"
-                        )
-                    return _success(
-                        {
-                            "session": _session_json(session),
-                            "backend": existing.worker.metadata,
-                            "reused": True,
-                        }
-                    )
-                if session.state not in {
-                    SessionState.CREATED,
-                    SessionState.READY,
-                    SessionState.RUNNING,
-                    SessionState.SUSPENDED,
-                }:
-                    raise InvalidStateTransition(
-                        f"{metadata_key}.open cannot run in {session.state.value} state"
-                    )
-
-                opening_session = session.state == SessionState.CREATED
-                if opening_session:
-                    self.registry.transition(session_id, SessionState.OPENING)
-                self._runtime_owner.begin_open(session_id, kind)
-
-            launched: BackendWorker | None = None
-            event_log: PersistentDebugEventLog | None = None
-            drain_cursor: DebugEventCursor | None = None
-            event_cursor: DebugEventCursor | None = None
-            try:
-                launched = factory(session, self.settings)
-                if launched is None:
-                    raise RuntimeError("backend factory returned no worker")
-                if kind == BackendKind.X64DBG:
-                    event_cursor = DebugEventCursor()
-                    drain_cursor = DebugEventCursor()
-                    log_dir = self.settings.artifact_root / "debug-events" / session_id
-                    event_log = PersistentDebugEventLog(log_dir / "events.sqlite3")
-            except BaseException as exc:
-                self._abandon_open(
-                    session_id, kind, opening_session=opening_session, cause=exc
-                )
-                self._release_partial_backend_open(launched, event_log)
-                raise
-            worker = launched
-
-            with self._lock:
-                runtime: _BackendRuntime | None = None
-                try:
-                    # Re-checked because the lock was released: a session that was
-                    # already READY can be closed while its second backend starts,
-                    # and registering into it would leak this worker.
-                    current = self.registry.get(session_id)
-                    if current.state in {SessionState.CLOSING, SessionState.CLOSED}:
-                        raise InvalidStateTransition(
-                            f"session was closed while {kind.value} was opening"
-                        )
-                    workflow = (
-                        create_workflow_runtime() if kind == BackendKind.X64DBG else None
-                    )
-                    runtime = _BackendRuntime(
-                        worker,
-                        event_cursor=event_cursor,
-                        drain_cursor=drain_cursor,
-                        event_log=event_log,
-                    )
-                    if (
-                        kind == BackendKind.X64DBG
-                        and event_log is not None
-                        and drain_cursor is not None
-                        and hasattr(worker, "read_events")
-                        and bool(getattr(self.settings, "debug_event_background_drain", True))
-                    ):
-                        pump = EventDrainPump(
-                            cast(DynamicWorker, worker),
-                            drain_cursor,
-                            event_log,
-                            lock=runtime.drain_lock,
-                        )
-                        runtime.event_drain_pump = pump
-                        pump.start()
-                    self._runtime_owner.put(session_id, kind, runtime)
-                    if self._health.interval_s > 0:
-                        self._health.start()
-                    if workflow is not None:
-                        self._workflow_owner.put(session_id, workflow)
-                    handle = BackendHandle(
-                        kind=kind,
-                        worker_id=f"{worker_prefix}:{session_id}",
-                        pid=worker.pid,
-                        endpoint=f"{endpoint_scheme}://pid/{worker.pid}",
-                        capabilities=worker.capabilities,
-                    )
-                    self.registry.attach_backend(session_id, handle)
-                    self.registry.update_metadata(
-                        session_id,
-                        {metadata_key: worker.metadata, "restored": False},
-                    )
-                    if opening_session:
-                        current = self.registry.transition(session_id, SessionState.READY)
-                    else:
-                        current = self.registry.get(session_id)
-                except BaseException as exc:
-                    self._abandon_open(
-                        session_id, kind, opening_session=opening_session, cause=exc
-                    )
-                    if runtime is not None:
-                        self._stop_event_drain(runtime)
-                    self._release_partial_backend_open(worker, event_log)
-                    raise
-            return _success(
-                {
-                    "session": _session_json(current),
-                    "backend": worker.metadata,
-                    "reused": False,
-                }
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id, backend=kind.value)
-
-    def _abandon_open(
-        self,
-        session_id: str,
-        kind: BackendKind,
-        *,
-        opening_session: bool,
-        cause: BaseException | None = None,
-    ) -> None:
-        """Release a claim that will not become a runtime."""
-        with self._lock:
-            self._runtime_owner.fail(session_id, kind)
-            if opening_session:
-                # A refused PE open on an APK/web session is not a crashed
-                # worker. FAILED would brick later tools on that session.
-                target = (
-                    SessionState.CREATED
-                    if isinstance(cause, TargetMismatch)
-                    else SessionState.FAILED
-                )
-                with suppress(KeyError, InvalidStateTransition):
-                    self.registry.transition(session_id, target)
-
-    @staticmethod
-    def _release_partial_backend_open(
-        worker: BackendWorker | None,
-        event_log: PersistentDebugEventLog | None,
-    ) -> None:
-        """Tear down a worker/log that never became a registered runtime."""
-        if event_log is not None:
-            with suppress(BaseException):
-                event_log.close()
-        if worker is not None:
-            with suppress(BaseException):
-                worker.terminate()
-
     def close_session(self, session_id: str) -> Result[JsonObject]:
         return self.services.runtime.close_session(session_id)
-
-    def _session_work_dir(self, kind: str, session_id: str) -> Path | None:
-        if not session_id or Path(session_id).name != session_id:
-            return None
-        root = self.settings.artifact_root.expanduser().resolve()
-        path = (root / kind / session_id).resolve()
-        try:
-            path.relative_to(root / kind)
-        except ValueError:
-            return None
-        return path
-
-    def _forget_session_work_dirs(self, session_id: str) -> None:
-        """Drop session-keyed work trees that are not registered artifacts.
-
-        jadx / apktool write under ``<root>/<kind>/<session_id>``. Those dirs
-        must not be evicted by pruning the shared parent -- that deletes a
-        still-open sibling session's output. Close is the moment they become
-        reclaimable. Ghidra export JSON *is* registered, so only the headless
-        project remnants go away here.
-        """
-        for kind in ("jadx", "apktool"):
-            path = self._session_work_dir(kind, session_id)
-            if path is not None and path.is_dir():
-                with suppress(OSError):
-                    shutil.rmtree(path)
-        ghidra = self._session_work_dir("ghidra", session_id)
-        if ghidra is not None and ghidra.is_dir():
-            for child in ghidra.iterdir():
-                if child.name.startswith("export_") and child.suffix == ".json":
-                    continue
-                if child.is_dir():
-                    with suppress(OSError):
-                        shutil.rmtree(child)
-                else:
-                    with suppress(OSError):
-                        child.unlink()
-
-    def _forget_session_debug_events(self, session_id: str) -> None:
-        """Remove the per-session debug-event sqlite after its connection is closed."""
-        path = self._session_work_dir("debug-events", session_id)
-        if path is not None and path.is_dir():
-            with suppress(OSError):
-                shutil.rmtree(path)
 
     def _unpack_cancel_event(self, session_id: str) -> Event:
         """Return the session's unpack-cancel latch, creating one only while live.
@@ -1023,256 +501,6 @@ class AnalysisService(
         event = self._unpack_cancel_events.pop(session_id, None)
         if event is not None:
             event.set()
-
-    def _close_session(self, session_id: str) -> Result[JsonObject]:
-        result: Result[JsonObject]
-        runtimes: list[tuple[BackendKind, Any]] = []
-        session: Session | None = None
-        web_backend = None
-        proxy_backend = None
-        apk_binary = None
-        with self._lock:
-            try:
-                session = self.registry.get(session_id)
-                if session.state == SessionState.CLOSED:
-                    result = _success({"session": _session_json(session), "already_closed": True})
-                    note_session_closed(self, session_id, result)
-                    return result
-                if session.state is SessionState.OPENING:
-                    # Opening no longer holds the service-wide lock, so a close
-                    # can arrive mid-launch instead of queueing behind it. Say
-                    # what to do about it rather than leaving the caller with the
-                    # state machine's "opening -> closing is not allowed".
-                    raise InvalidStateTransition(
-                        "session is still opening its first backend; "
-                        "close it once that open returns"
-                    )
-                self.registry.transition(session_id, SessionState.CLOSING)
-                runtimes = self._runtime_owner.pop_session(session_id)
-                self._health.forget(session_id)
-                self._workflow_owner.clear(session_id)
-                self._unpack_owner.clear(session_id)
-                self._clear_unpack_cancel(session_id)
-                self._debuggee_owner.clear(session_id)
-                web_backend = getattr(self, "_web_backend", None)
-                proxy_backend = getattr(self, "_proxy_backend", None)
-                if session.target is TargetKind.APK and session.binary is not None:
-                    apk_binary = session.binary
-            except BaseException as exc:
-                result = _failure(exc, session_id=session_id)
-                note_session_closed(self, session_id, result)
-                return result
-
-        # Browser/proxy teardown can block for tens of seconds. Doing it under
-        # the service lock froze every other session; a throw after pop_session
-        # also leaked the debugger workers. Both stay outside the lock and
-        # cannot skip the worker-close loop below.
-        if web_backend is not None:
-            with suppress(BaseException):
-                web_backend.close(session_id)
-        if proxy_backend is not None:
-            with suppress(BaseException):
-                proxy_backend.stop(session_id)
-        if apk_binary is not None:
-            with suppress(BaseException):
-                ApkClient.release(apk_binary)
-        self._forget_session_work_dirs(session_id)
-
-        close_errors: list[tuple[BackendKind, BaseException]] = []
-        for kind, runtime in runtimes:
-            if kind == BackendKind.X64DBG:
-                self._stop_event_drain(runtime)
-            with runtime.lock:
-                try:
-                    runtime.worker.close()
-                except BaseException as exc:
-                    close_errors.append((kind, exc))
-                    # Terminate is already the fallback for a failed close, and
-                    # it can throw in its own right: on Windows the worker's
-                    # temporary userdir is often still held when it runs. Letting
-                    # that escape stranded the session in CLOSING, which accepts
-                    # only CLOSED or FAILED, after the runtime had already been
-                    # popped and nothing held the worker any more.
-                    with suppress(BaseException):
-                        runtime.worker.terminate()
-            if kind == BackendKind.X64DBG:
-                self._finalize_trace_after_worker_loss(
-                    session_id,
-                    reason="session_closed" if not close_errors else "worker_close_failed",
-                )
-
-        # Cleared only now: the loop above is what finalises and registers a
-        # trace whose worker went away, and it needs the state to do it.
-        self._trace_owner.clear(session_id)
-        # Drain/log must be closed first -- Windows will not unlink an open
-        # sqlite file. The file is not an artifact, so GC never sees it.
-        self._forget_session_debug_events(session_id)
-
-        # A caller that closes sessions one at a time never reaches close_all, so
-        # without this the sweep thread outlives every backend it existed for.
-        if not self._runtime_owner.snapshot():
-            self._health.stop()
-        self._release_adb_forwards_if_idle()
-
-        assert session is not None
-        try:
-            for kind in tuple(session.backends):
-                self.registry.detach_backend(session_id, kind)
-            if close_errors:
-                self.registry.transition(session_id, SessionState.FAILED)
-            closed = self.registry.transition(session_id, SessionState.CLOSED)
-        except BaseException as exc:
-            result = _failure(exc, session_id=session_id)
-            note_session_closed(self, session_id, result)
-            return result
-        if close_errors:
-            kind, error = close_errors[0]
-            result = _failure(
-                error,
-                session_id=session_id,
-                backend=kind.value,
-                state=closed.state.value,
-                close_error_count=len(close_errors),
-            )
-            note_session_closed(self, session_id, result)
-            return result
-        result = _success({"session": _session_json(closed), "already_closed": False})
-        note_session_closed(self, session_id, result)
-        # Closing a session is the natural retention checkpoint: it is the moment
-        # an analysis stops producing artifacts, and it is infrequent enough that
-        # a throttled collection never lands on a hot path.
-        self._retention.maybe_collect(self.repository)
-        self._release_adb_forwards_if_idle()
-        return result
-
-    def record_artifact(self, **fields: Any) -> JsonObject:
-        """Register an artifact and take a retention checkpoint.
-
-        Session close was the only checkpoint, so a session held open for days --
-        the normal shape of an unattended run -- never enforced the byte budget
-        while it was the very thing filling the disk. Registration is the other
-        moment the tree grows; the collector's own throttle keeps a burst of
-        dumps from walking the artifact table once per file.
-        """
-        artifact = self.repository.register_artifact(**fields)
-        size = artifact.get("size")
-        self._retention.maybe_collect(
-            self.repository, added_bytes=int(size) if isinstance(size, int) else 0
-        )
-        return artifact
-
-    def session_health(self, session_id: str | None = None) -> Result[JsonObject]:
-        """Report backend liveness and any connections the monitor rebuilt.
-
-        Checking synchronously means the answer reflects the moment it was asked
-        rather than the last background sweep, which matters when a caller is
-        deciding whether to recover.
-        """
-        try:
-            if session_id is not None:
-                self.registry.get(session_id)
-            self._health.check_once(repair=False)
-            backends = self._health.report(session_id)
-            return _success(
-                {
-                    "backends": backends,
-                    "count": len(backends),
-                    # None rather than True when nothing is open: "all zero
-                    # backends are fine" reads as a clean bill of health.
-                    "healthy": (
-                        all(item["healthy"] for item in backends) if backends else None
-                    ),
-                },
-                session_id=session_id,
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def backend_health_snapshot(self) -> list[JsonObject]:
-        """Return the last sweep's view without provoking a new one.
-
-        Passive on purpose: a readiness probe runs on a short interval and must
-        never trigger the monitor's reconnect path, which can block on a worker.
-        """
-        return self._health.report()
-
-    def readiness(self) -> Result[JsonObject]:
-        """Report whether this process can accept new work, and which build it is."""
-        try:
-            live = [
-                session
-                for session in self.registry.list()
-                if session.state not in {SessionState.CLOSED, SessionState.FAILED}
-            ]
-            return _success(
-                readiness_report(
-                    repository=self.repository,
-                    artifact_root=self.settings.artifact_root,
-                    open_sessions=len(live),
-                    backends=self.backend_health_snapshot(),
-                    telemetry_log=telemetry_log_path(),
-                    # Cached: a probe runs on a short interval and must not walk
-                    # the whole artifact tree every time.
-                    disk=self._artifact_usage.get(self.settings.artifact_root).as_json(),
-                    disk_budget_bytes=self._retention.max_total_bytes,
-                )
-            )
-        except BaseException as exc:
-            return _failure(exc)
-
-    def close_all(self) -> Result[JsonObject]:
-        session_ids = [session.id for session in self.registry.list()]
-        errors: list[JsonObject] = []
-        closed = 0
-        for session_id in session_ids:
-            result = self.close_session(session_id)
-            if result.ok:
-                closed += 1
-            elif result.error is not None:
-                errors.append(
-                    {
-                        "session_id": session_id,
-                        "error": result.error.model_dump(mode="json"),
-                    }
-                )
-        self._health.stop()
-        web_backend = getattr(self, "_web_backend", None)
-        if web_backend is not None:
-            web_backend.close_all()
-        proxy_backend = getattr(self, "_proxy_backend", None)
-        if proxy_backend is not None:
-            proxy_backend.close_all()
-        adb_backend = getattr(self, "_adb_backend", None)
-        if adb_backend is not None:
-            with suppress(BaseException):
-                adb_backend.release_forwards()
-        if errors:
-            return Result[JsonObject](
-                ok=False,
-                error=RpcError(
-                    code="close_all_failed",
-                    message="one or more sessions failed to close cleanly",
-                    details={"closed": closed, "errors": errors},
-                ),
-            )
-        return _success({"closed": closed})
-
-    def _release_adb_forwards_if_idle(self) -> None:
-        """Drop process-owned adb forwards once no Android session remains."""
-        live = [
-            session
-            for session in self.registry.list()
-            if session.target is TargetKind.APK
-            and session.state
-            not in {SessionState.CLOSED, SessionState.FAILED, SessionState.CLOSING}
-        ]
-        if live:
-            return
-        adb_backend = getattr(self, "_adb_backend", None)
-        if adb_backend is None:
-            return
-        with suppress(BaseException):
-            adb_backend.release_forwards()
 
     def dynamic_state(self, session_id: str) -> Result[JsonObject]:
         return self.services.dynamic.state(session_id)
@@ -1455,261 +683,6 @@ class AnalysisService(
             wait_for={state},
             timeout=timeout,
         )
-
-    def _stealth_layouts(self) -> dict[Architecture, Any]:
-        return {
-            Architecture.X86: layout_for_headless(
-                self.settings.x64dbg_headless_x86, Architecture.X86
-            ),
-            Architecture.X64: layout_for_headless(
-                self.settings.x64dbg_headless_x64, Architecture.X64
-            ),
-        }
-
-    def _live_stealth_sessions(self, architecture: Architecture) -> tuple[str, ...]:
-        live: list[str] = []
-        for session_id in self._runtime_owner.active_session_ids(BackendKind.X64DBG):
-            try:
-                session = self.registry.get(session_id)
-            except SessionNotFound:
-                continue
-            if session.architecture is architecture:
-                live.append(session_id)
-        return tuple(live)
-
-    def _require_arch_idle_for_stealth(self, architecture: Architecture) -> None:
-        live = self._live_stealth_sessions(architecture)
-        if live:
-            raise StealthError(
-                "debugger_already_open",
-                (
-                    f"cannot change the {architecture.value} ScyllaHide profile "
-                    "while a debugger for that architecture is open"
-                ),
-                details={
-                    "architecture": architecture.value,
-                    "live_sessions": list(live),
-                },
-            )
-
-    def dynamic_stealth_status(self, session_id: str | None = None) -> Result[JsonObject]:
-        try:
-            layouts = self._stealth_layouts()
-            payload = summarize_settings(
-                enabled=bool(self.settings.x64dbg_stealth_enabled),
-                default_profile=self.settings.x64dbg_stealth_profile,
-                layouts=layouts,
-            )
-            payload["live_sessions"] = {
-                Architecture.X86.value: list(self._live_stealth_sessions(Architecture.X86)),
-                Architecture.X64.value: list(self._live_stealth_sessions(Architecture.X64)),
-            }
-            payload["ready"] = any(
-                bool(item.get("plugin_present"))
-                for item in payload["architectures"].values()
-            )
-            if session_id is not None:
-                session = self.registry.get(session_id)
-                payload["session_id"] = session_id
-                payload["session_architecture"] = session.require_architecture().value
-            return _success(payload, backend=BackendKind.X64DBG.value)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id, backend=BackendKind.X64DBG.value)
-
-    def dynamic_stealth_set(
-        self,
-        profile: str,
-        session_id: str | None = None,
-    ) -> Result[JsonObject]:
-        try:
-            canonical = canonical_profile_id(profile)
-            layouts = self._stealth_layouts()
-            if session_id is not None:
-                session = self.registry.get(session_id)
-                targets: tuple[Architecture, ...] = (session.require_architecture(),)
-            else:
-                targets = tuple(
-                    architecture
-                    for architecture, layout in layouts.items()
-                    if layout is not None
-                )
-            if not targets:
-                raise StealthError(
-                    "plugin_missing",
-                    "no x64dbg headless executable is configured",
-                )
-            applied: list[JsonObject] = []
-            for architecture in targets:
-                if (
-                    architecture is Architecture.X64
-                    and canonical in X64_FORBIDDEN_PROFILES
-                ):
-                    if session_id is not None:
-                        raise StealthError(
-                            "invalid_params",
-                            "armadillo is an x86-only ScyllaHide profile",
-                            details={
-                                "profile": canonical,
-                                "architecture": architecture.value,
-                            },
-                        )
-                    continue
-                layout = layouts[architecture]
-                if layout is None:
-                    raise StealthError(
-                        "plugin_missing",
-                        f"x64dbg {architecture.value} headless executable is not configured",
-                        details={"architecture": architecture.value},
-                    )
-                self._require_arch_idle_for_stealth(architecture)
-                applied.append(
-                    apply_profile(
-                        layout,
-                        canonical,
-                        require_plugin=canonical != "off",
-                    )
-                )
-            if not applied:
-                raise StealthError(
-                    "invalid_params",
-                    "armadillo is an x86-only ScyllaHide profile",
-                    details={"profile": canonical},
-                )
-            return _success(
-                {
-                    "profile": canonical,
-                    "applied": applied,
-                    "enabled": bool(self.settings.x64dbg_stealth_enabled),
-                },
-                session_id=session_id,
-                backend=BackendKind.X64DBG.value,
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id, backend=BackendKind.X64DBG.value)
-
-    def _cached_or_detected_stealth_profile(self, session_id: str) -> str | None:
-        session = self.registry.get(session_id)
-        cached = stealth_hint_profile(session.metadata)
-        if cached is not None:
-            return cached
-        classified = self.packer_classify(
-            session_id, use_die=True, use_exeinfope=False, timeout=30.0
-        )
-        if not classified.ok or classified.data is None:
-            return None
-        raw = classified.data.get("stealth_profile")
-        if isinstance(raw, str) and raw.strip():
-            try:
-                return canonical_profile_id(raw)
-            except StealthError:
-                return None
-        return None
-
-    def _prepare_launch_stealth(
-        self,
-        session_id: str,
-        *,
-        stealth_profile: str | None,
-    ) -> JsonObject:
-        session = self.registry.get(session_id)
-        architecture = session.require_architecture()
-        layout = self._stealth_layouts()[architecture]
-        enabled = bool(self.settings.x64dbg_stealth_enabled)
-        explicit = stealth_profile is not None
-        inspected = inspect_layout(layout)
-        plugin_present = bool(inspected.get("plugin_present"))
-        current = inspected.get("current_profile")
-        if isinstance(current, str):
-            current_id: str | None = current
-        else:
-            current_id = None
-            section = inspected.get("current_section")
-            if isinstance(section, str):
-                current_id = profile_id_for_section(section)
-
-        stealth_source = "default"
-        if stealth_profile is not None:
-            desired = canonical_profile_id(stealth_profile)
-            stealth_source = "explicit"
-        elif not enabled:
-            desired = "off"
-            stealth_source = "disabled"
-        else:
-            detected: str | None = None
-            if plugin_present:
-                detected = self._cached_or_detected_stealth_profile(session_id)
-            if detected is not None:
-                desired = detected
-                stealth_source = "detection"
-            elif current_id is not None:
-                desired = current_id
-                stealth_source = "current"
-            else:
-                try:
-                    desired = canonical_profile_id(self.settings.x64dbg_stealth_profile)
-                except StealthError:
-                    desired = DEFAULT_PROFILE_ID
-
-        session_open = session_id in self._runtime_owner.active_session_ids(
-            BackendKind.X64DBG
-        )
-        payload: JsonObject = {
-            "stealth_profile": desired,
-            "stealth_applied": False,
-            "stealth_ready": plugin_present,
-            "stealth_enabled": enabled,
-            "stealth_source": stealth_source,
-            "implicit_open": not session_open,
-        }
-
-        if layout is None:
-            if explicit:
-                raise StealthError(
-                    "plugin_missing",
-                    f"x64dbg {architecture.value} headless executable is not configured",
-                    details={"architecture": architecture.value},
-                )
-            return payload
-
-        live = self._live_stealth_sessions(architecture)
-
-        need_write = current_id != desired
-        if explicit and desired != "off" and not plugin_present:
-            raise StealthError(
-                "plugin_missing",
-                f"ScyllaHide plugin files are missing for {architecture.value}",
-                details={
-                    "architecture": architecture.value,
-                    "plugins_dir": inspected.get("plugins_dir"),
-                    "plugin": inspected.get("plugin"),
-                    "hook_library": inspected.get("hook_library"),
-                },
-            )
-        if not explicit and not plugin_present and enabled:
-            return payload
-        if need_write:
-            if live:
-                raise StealthError(
-                    "debugger_already_open",
-                    (
-                        f"cannot change the {architecture.value} ScyllaHide profile "
-                        "while a debugger for that architecture is open"
-                    ),
-                    details={
-                        "architecture": architecture.value,
-                        "live_sessions": list(live),
-                        "requested_profile": desired,
-                        "current_profile": current_id,
-                    },
-                )
-            apply_profile(
-                layout,
-                desired,
-                require_plugin=desired != "off" and (enabled or explicit),
-            )
-        payload["stealth_applied"] = bool(enabled and desired != "off" and plugin_present)
-        payload["stealth_profile"] = desired
-        return payload
 
     def dynamic_launch(
         self,
@@ -2927,58 +1900,6 @@ class AnalysisService(
             raise IdaWorkerError("backend_unavailable", "IDA worker is not open")
         raise XdbgRpcError("backend_unavailable", "x64dbg worker is not open")
 
-    def _require_current_runtime(
-        self,
-        session_id: str,
-        kind: BackendKind,
-        runtime: _BackendRuntime,
-    ) -> None:
-        if not self._runtime_owner.is_current(session_id, kind, runtime):
-            raise InvalidStateTransition(f"session backend is closing: {session_id}")
-
-    def _observe_debuggee_state(self, session_id: str, state: JsonObject) -> JsonObject:
-        session = self.registry.get(session_id)
-        handle = session.backends.get(BackendKind.X64DBG)
-        debugger_pid = handle.pid if handle is not None else None
-        return cast(
-            JsonObject,
-            self._debuggee_owner.observe(
-                session_id,
-                state,
-                debugger_pid=debugger_pid,
-            ),
-        )
-
-    def _annotate_debuggee_pids(
-        self,
-        session_id: str,
-        state: JsonObject,
-    ) -> JsonObject:
-        """Attach debuggee/debugger PID fields without changing lifecycle state."""
-        session = self.registry.get(session_id)
-        handle = session.backends.get(BackendKind.X64DBG)
-        process_id = state.get("process_id")
-        snapshot = DebuggeeSnapshot(
-            state=str(state.get("state") or "unknown"),
-            debuggee_pid=(
-                process_id if isinstance(process_id, int) and process_id > 0 else None
-            ),
-            debugger_pid=handle.pid if handle is not None else None,
-        )
-        return cast(JsonObject, DebuggeeStateOwner.annotate(state, snapshot))
-
-    def _stop_event_drain(self, runtime: _BackendRuntime) -> None:
-        pump = runtime.event_drain_pump
-        runtime.event_drain_pump = None
-        if pump is not None:
-            with suppress(Exception):
-                pump.stop()
-        log = runtime.event_log
-        runtime.event_log = None
-        if log is not None:
-            with suppress(Exception):
-                log.close()
-
     def _fail_runtime(
         self,
         session_id: str,
@@ -3018,58 +1939,7 @@ class AnalysisService(
             self.registry.transition(session_id, SessionState.FAILED)
 
 
-def _create_ida_worker(session: Session, settings: Settings) -> StaticWorker:
-    return IdaWorkerClient(session.require_pe(), settings)
-
-
-def _create_xdbg_worker(session: Session, settings: Settings) -> DynamicWorker:
-    session.require_pe()
-    if os.name != "nt":
-        raise XdbgRpcError(
-            "unsupported_on_platform",
-            "x64dbg headless RPC is available only on Windows",
-            details=unsupported_on_platform_details("x64dbg"),
-        )
-    architecture = session.require_architecture()
-    executable = {
-        Architecture.X86: settings.x64dbg_headless_x86,
-        Architecture.X64: settings.x64dbg_headless_x64,
-    }[architecture]
-    if executable is None:
-        variable = (
-            "HEADLESS_RE_X64DBG_HEADLESS_X86"
-            if architecture == Architecture.X86
-            else "HEADLESS_RE_X64DBG_HEADLESS_X64"
-        )
-        raise XdbgRpcError(
-            "backend_unavailable",
-            f"x64dbg {architecture.value} headless executable is not configured",
-            details={"environment_variable": variable},
-        )
-    return XdbgClient(
-        executable,
-        architecture,
-        hidden_desktop=settings.hidden_desktop,
-    )
-
-
 _X64_ARGUMENT_REGISTERS = ("rcx", "rdx", "r8", "r9")
-
-
-def _recover_backend_kinds(backends: list[str]) -> tuple[BackendKind, ...]:
-    """Normalise caller backend names, rejecting anything unrecognised."""
-    kinds: list[BackendKind] = []
-    for raw in backends:
-        name = str(raw).strip().casefold()
-        if name in {"ida", "static"}:
-            kind = BackendKind.IDA
-        elif name in {"x64dbg", "dynamic"}:
-            kind = BackendKind.X64DBG
-        else:
-            raise ValueError("backends entries must be one of: ida, static, x64dbg, dynamic")
-        if kind not in kinds:
-            kinds.append(kind)
-    return tuple(kinds)
 
 
 def _workflow_timeout(value: float) -> float | ValueError:
@@ -3115,169 +1985,5 @@ def _workflow_failure(
     if isinstance(exc, (InvalidStateTransition, ValueError)):
         return "invalid_request", {}, False
     return "workflow_execution_failed", {"exception": type(exc).__name__}, False
-
-
-def _session_json(session: Session) -> JsonObject:
-    value = session.model_dump(mode="json")
-    if not isinstance(value, dict):
-        raise TypeError("session model did not serialize to an object")
-    return value
-
-
-def _is_safe_session_segment(session_id: str) -> bool:
-    """True only when ``session_id`` is one ordinary path component.
-
-    ``Path(session_id).name != session_id`` alone is not enough: ``..`` passes
-    it because ``Path("..").name == ".."``. Left unchecked in
-    ``_session_artifact_roots`` that turned every owned root ``<cat>/<id>`` into
-    ``<cat>/..`` -- i.e. the artifact root itself -- so a caller passing
-    ``session_id=".."`` was judged to own every other session's artifacts.
-    Reject the dot segments (and empties/separators) explicitly.
-    """
-    if not session_id or session_id in {".", ".."}:
-        return False
-    return Path(session_id).name == session_id
-
-
-def _session_artifact_roots(artifact_root: Path, session_id: str) -> tuple[Path, ...]:
-    """Return owned artifact subtrees for one session (fail-closed ownership)."""
-    if not _is_safe_session_segment(session_id):
-        return ()
-    root = artifact_root.expanduser().resolve()
-    return (
-        root / "dotnet" / session_id,
-        root / "unpack" / session_id,
-        root / "dump" / session_id,
-        root / "detection" / session_id,
-        root / "web" / session_id,
-        root / "proxy" / session_id,
-        root / "apktool" / session_id,
-        root / "jadx" / session_id,
-        root / "ghidra" / session_id,
-        root / "trace" / session_id,
-        root / "ui" / session_id,
-        root / "reports" / session_id,
-        root / "static" / session_id,
-    )
-
-
-def _session_owns_artifact_path(
-    artifact_root: Path,
-    session_id: str,
-    target: Path,
-) -> bool:
-    """True when ``target`` resolves under a session-owned artifact directory."""
-    resolved = target.expanduser().resolve()
-    for owned_root in _session_artifact_roots(artifact_root, session_id):
-        try:
-            owned = owned_root.resolve()
-        except OSError:
-            continue
-        if resolved == owned or owned in resolved.parents:
-            return True
-    return False
-
-
-def _write_die_artifact(
-    artifact_root: Path,
-    session_id: str,
-    result: DieScanResult,
-) -> str:
-    """Persist bounded raw DIE JSON with an atomic rename under the artifact root."""
-    if not _is_safe_session_segment(session_id):
-        raise OSError("invalid session id for artifact path")
-    directory = artifact_root.expanduser().resolve() / "detection" / session_id
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / f"die-{uuid4().hex}.json"
-    payload = {
-        "schema_version": 1,
-        "tool": "diec",
-        "path": str(result.path),
-        "size": result.size,
-        "mode": result.mode.value,
-        "scanned_at": result.scanned_at.isoformat(),
-        "returncode": result.returncode,
-        "stderr": result.stderr,
-        "raw_json": result.raw_json,
-    }
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(encoded) > 8 * 1024 * 1024:
-        raise OSError("DIE artifact exceeds the 8 MiB persistence limit")
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            prefix=".die-",
-            suffix=".tmp",
-            dir=directory,
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None and temporary.exists():
-            with suppress(OSError):
-                temporary.unlink()
-    return str(destination)
-
-
-def _exeinfope_log_path(artifact_root: Path, session_id: str) -> Path:
-    if not _is_safe_session_segment(session_id):
-        raise OSError("invalid session id for artifact path")
-    directory = artifact_root.expanduser().resolve() / "detection" / session_id
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory / f"exeinfope-{uuid4().hex}.log"
-
-
-def _write_exeinfope_artifact(
-    artifact_root: Path,
-    session_id: str,
-    result: ExeinfopeScanResult,
-) -> str:
-    """Persist bounded raw Exeinfo PE log metadata under the artifact root."""
-    if not _is_safe_session_segment(session_id):
-        raise OSError("invalid session id for artifact path")
-    directory = artifact_root.expanduser().resolve() / "detection" / session_id
-    directory.mkdir(parents=True, exist_ok=True)
-    destination = directory / f"exeinfope-{uuid4().hex}.json"
-    payload = {
-        "schema_version": 1,
-        "tool": "exeinfope",
-        "path": str(result.path),
-        "size": result.size,
-        "mode": result.mode.value,
-        "scanned_at": result.scanned_at.isoformat(),
-        "returncode": result.returncode,
-        "stderr": result.stderr,
-        "log_path": str(result.log_path),
-        "raw_log": result.raw_log,
-        "analyzer_windows": list(result.analyzer_windows),
-        "claims_universal_unpack": False,
-    }
-    encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(encoded) > 8 * 1024 * 1024:
-        raise OSError("Exeinfo PE artifact exceeds the 8 MiB persistence limit")
-    temporary: Path | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            mode="wb",
-            prefix=".exeinfope-",
-            suffix=".tmp",
-            dir=directory,
-            delete=False,
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(encoded)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, destination)
-    finally:
-        if temporary is not None and temporary.exists():
-            with suppress(OSError):
-                temporary.unlink()
-    return str(destination)
 
 

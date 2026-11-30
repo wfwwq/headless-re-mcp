@@ -37,11 +37,11 @@ def test_session_recover_keep_has_no_previous_session_id() -> None:
     Looking for previous_session_id after a keep treats a live recover as
     a missing replacement, so the overnight pass abandons the still-valid id.
     """
-    service = Path("src/headless_re_mcp/core/service.py").read_text(encoding="utf-8")
+    service = Path("src/headless_re_mcp/core/service_recovery.py").read_text(encoding="utf-8")
     recover_at = service.index("def session_recover(")
     recover = service[recover_at : service.index("def _worker_is_alive(", recover_at)]
     replace_at = service.index("def _recover_by_replacement(")
-    replace = service[replace_at : service.index("def _open_dynamic(", replace_at)]
+    replace = service[replace_at : service.index("def _rebind_recovered_knowledge(", replace_at)]
     assert '"replaced": False' in recover
     assert '"previous_session_id"' not in recover
     assert '"replaced": True' in replace
