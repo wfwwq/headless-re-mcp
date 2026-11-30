@@ -10,6 +10,10 @@ from headless_re_mcp.core.commands import COMMAND_CATALOG
 from headless_re_mcp.core.service import AnalysisService
 from headless_re_mcp.mcp.server import create_server
 
+# create_server() rebuilds the whole tool catalog per call, so each test costs
+# about a second. The module runs in the nightly workflow, not the push gate.
+pytestmark = pytest.mark.slow
+
 
 @pytest.mark.parametrize("full_access", [True, False])
 def test_create_server_wires_write_allowed_from_local_full_access(

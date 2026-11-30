@@ -20,6 +20,11 @@ from headless_re_mcp.web.app import create_app
 from headless_re_mcp.web.auth import load_or_create_web_token
 from headless_re_mcp.web.body_limit import RequestBodyLimitMiddleware
 
+# Server-backed console tests: each one stands up an app and service over a real
+# TestClient, so the module costs ~14s of the gate. It runs in the nightly
+# workflow instead.
+pytestmark = pytest.mark.slow
+
 
 def _settings(tmp_path: Path) -> Settings:
     return Settings(

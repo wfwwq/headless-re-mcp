@@ -20,6 +20,11 @@ from headless_re_mcp.backends.proxy.client import _FlowRecorder, _port_accepts
 from headless_re_mcp.backends.web.client import _MAX_SCRIPTS, _WebSession
 from headless_re_mcp.core.service_frida import _MAX_AUTHORIZED, _append_recent
 
+# Soak / resource-bound properties: the multi-hundred-round loops and real
+# subprocess timeouts here are what the nightly workflow exists to run. The push
+# gate keeps the fast unit tests and skips this module.
+pytestmark = pytest.mark.slow
+
 
 class _FakeHeaders(dict):  # type: ignore[type-arg]
     def get(self, key: str, default: str = "") -> str:

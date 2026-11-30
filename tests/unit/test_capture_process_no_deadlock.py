@@ -30,9 +30,14 @@ from headless_re_mcp.detection import exeinfope as exeinfope_mod
 from headless_re_mcp.dotnet import de4dot as de4dot_mod
 from headless_re_mcp.unpack import upx as upx_mod
 
-pytestmark = pytest.mark.skipif(
-    os.name == "nt", reason="inherited-pipe orphan reproduction is POSIX"
-)
+# Each case starts a real child that holds the pipe and waits out a timeout, so
+# the module costs ~11s of the gate. It runs in the nightly workflow instead.
+pytestmark = [
+    pytest.mark.skipif(
+        os.name == "nt", reason="inherited-pipe orphan reproduction is POSIX"
+    ),
+    pytest.mark.slow,
+]
 
 # Grandchild inherits the tool's stdout/stderr (sets neither) and sleeps, so it
 # keeps the capture pipes open after the tool is gone. Both pids go to argv[1]

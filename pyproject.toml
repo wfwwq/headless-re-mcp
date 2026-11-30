@@ -104,6 +104,7 @@ markers = [
   "headless: verifies no analyzer window is created",
   "visible_desktop: drives real windows, so it cannot run under HEADLESS_RE_HIDDEN_DESKTOP",
   "windows_only: requires a Windows debugger, UI API, or fixture",
+  "slow: 长跑 soak / 资源有界测试，不进每次 push 的门禁，只在 nightly 跑",
 ]
 
 [tool.coverage.run]
