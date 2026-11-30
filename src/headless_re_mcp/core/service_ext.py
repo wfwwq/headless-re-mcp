@@ -1,34 +1,68 @@
+"""Optional-backend tool surface: the UI-drive engine and the façade mixin.
+
+Each tool domain lives in its own ``service_ext_*`` module -- ``service_ext_r2``,
+``service_ext_ghidra``, ``service_ext_windbg``, ``service_ext_frida``,
+``service_ext_artifacts``, ``service_ext_sessions`` and ``service_ext_batch`` --
+and this module composes them into ``ExtAnalysisMixin`` for ``AnalysisService``.
+The bookkeeping helpers every service mixin calls live in
+``service_ext_support`` and stay importable here, because this is where the
+existing mixins import them from.
+
+What stays in this module, and why:
+
+* the UI-drive engine (``UiDriveMixin`` and ``_ui_drive``): its tests patch
+  ``is_pid_alive``, ``list_windows_for_pids``, ``run_drive_step`` and
+  ``_ui_drive`` in this module, and one test reads ``ui_drive_to_breakpoint``
+  out of this source file;
+* capabilities, knowledge and report: their tests patch ``list_capabilities``,
+  ``describe_capability``, ``render_markdown_report`` and ``datetime`` here,
+  and a name imported into another module would not see the patch;
+* the backend classes, as patch anchors: the domain mixins build their clients
+  through factories that resolve the class against this module, so
+  ``service_ext.R2Client`` and friends still decide which client runs.
+"""
+
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from datetime import UTC, datetime
 from math import isfinite
-from pathlib import Path
 from time import monotonic
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
-from headless_re_mcp.backends.frida.client import FridaClient, FridaError
-from headless_re_mcp.backends.ghidra.client import GhidraClient, GhidraError
-from headless_re_mcp.backends.r2.client import R2Client, R2Error
-from headless_re_mcp.backends.windbg.client import WindbgClient, WindbgError
+# Patch anchors: the domain mixins build these through factories that resolve
+# them here, so a test that substitutes one still picks the client.
+from headless_re_mcp.backends.frida.client import FridaClient
+from headless_re_mcp.backends.ghidra.client import GhidraClient
+from headless_re_mcp.backends.r2.client import R2Client
+from headless_re_mcp.backends.windbg.client import WindbgClient
 from headless_re_mcp.backends.x64dbg.client import XdbgRpcError
 from headless_re_mcp.config import Settings
 from headless_re_mcp.core.application_services import ApplicationServices
 from headless_re_mcp.core.capabilities_catalog import describe_capability, list_capabilities
 from headless_re_mcp.core.models import Result, RpcError, SessionState
-from headless_re_mcp.core.repository import AnalysisRepository, SqliteAnalysisRepository
 from headless_re_mcp.core.results import _failure, _success
-from headless_re_mcp.core.session import (
-    InvalidStateTransition,
-    SessionNotFound,
-    SessionRegistry,
-    file_sha256,
+from headless_re_mcp.core.service_ext_artifacts import ArtifactAnalysisMixin
+from headless_re_mcp.core.service_ext_batch import BatchAnalysisMixin
+from headless_re_mcp.core.service_ext_frida import FridaAnalysisMixin
+from headless_re_mcp.core.service_ext_ghidra import GhidraAnalysisMixin
+from headless_re_mcp.core.service_ext_r2 import R2AnalysisMixin
+from headless_re_mcp.core.service_ext_sessions import SessionInventoryMixin
+from headless_re_mcp.core.service_ext_support import (
+    _ensure_repository,
+    _note_failed,
+    _record_artifact,
+    _record_backend,
+    _register_capture,
+    _require_debuggee_pid,
+    _timeline_append,
+    note_session_closed,
+    note_session_created,
 )
+from headless_re_mcp.core.service_ext_windbg import WindbgAnalysisMixin, _windbg_client
+from headless_re_mcp.core.session import InvalidStateTransition, SessionRegistry
 from headless_re_mcp.core.store.sqlite_store import KNOWLEDGE_VALUE_MAX_CHARS
 from headless_re_mcp.core.ui_drive import drive_deadline, normalize_drive_steps, run_drive_step
 from headless_re_mcp.core.windows import (
@@ -37,12 +71,33 @@ from headless_re_mcp.core.windows import (
     list_windows_for_pids,
     resolve_allowed_ui_pids,
 )
-from headless_re_mcp.platform_support import (
-    is_windows_host,
-    unsupported_on_platform_details,
-)
+from headless_re_mcp.platform_support import is_windows_host
 from headless_re_mcp.reporting import render_markdown_report
 from headless_re_mcp.workflows.navigation import EventPattern
+
+__all__ = [
+    "ExtAnalysisMixin",
+    "FridaClient",
+    "GhidraClient",
+    "JsonObject",
+    "R2Client",
+    "UiDriveMixin",
+    "WindbgClient",
+    "_DEBUG_EVENT_BUDGET_PER_BATCH",
+    "_breakpoint_binding_address",
+    "_ensure_repository",
+    "_note_failed",
+    "_record_artifact",
+    "_record_backend",
+    "_register_capture",
+    "_require_debuggee_pid",
+    "_timeline_append",
+    "_ui_drive",
+    "_windbg_client",
+    "is_windows_host",
+    "note_session_closed",
+    "note_session_created",
+]
 
 JsonObject = dict[str, Any]
 _TERMINAL_EVENT_KINDS = frozenset({"process.exited", "debug.stopped"})
@@ -85,118 +140,6 @@ def _breakpoint_binding_address(workflow_data: Mapping[str, Any], intent_id: str
             details={"intent_id": intent_id, "address": address},
         )
     return address
-
-
-def _ensure_repository(service: Any) -> AnalysisRepository:
-    repository = getattr(service, "repository", None)
-    if repository is None:
-        repository = SqliteAnalysisRepository(service.settings.artifact_root)
-        service.repository = repository
-    return repository
-
-
-def _record_artifact(service: Any, **fields: Any) -> JsonObject:
-    """Register through the service so the retention checkpoint runs too."""
-    recorder = getattr(service, "record_artifact", None)
-    if callable(recorder):
-        return cast(JsonObject, recorder(**fields))
-    return _ensure_repository(service).register_artifact(**fields)
-
-
-def _register_capture(
-    service: Any,
-    session_id: str,
-    path: Path,
-    *,
-    kind: str,
-    source: str,
-    payload: JsonObject,
-) -> JsonObject:
-    """Register a file a capture wrote, and return its id alongside the payload.
-
-    A bare path is a dead end in both directions: nothing on the tool surface
-    opens one, so an agent cannot read back the screenshot or HAR it just asked
-    for, and retention only collects what the repository knows about, so an
-    unattended capture grows the artifact root with files nothing can reclaim.
-
-    Registering must not fail the capture -- the file exists either way -- so a
-    failure travels in the payload rather than as an exception.
-    """
-    if not path.is_file():
-        return payload
-    try:
-        artifact = _record_artifact(
-            service,
-            session_id=session_id,
-            kind=kind,
-            path=path,
-            sha256=file_sha256(path),
-            source=source,
-            size=path.stat().st_size,
-        )
-    except BaseException as exc:  # noqa: BLE001 - reported, never raised
-        return {**payload, "artifact_error": str(exc)}
-    return {**payload, "artifact_id": artifact["id"]}
-
-
-def _timeline_append(
-    service: Any,
-    session_id: str,
-    event: str,
-    message: str,
-    **details: object,
-) -> None:
-    _ensure_repository(service).append_timeline(
-        session_id,
-        event,
-        message,
-        **details,
-    )
-
-
-def _record_backend(service: Any, session_id: str, kind: str, **fields: object) -> None:
-    _ensure_repository(service).record_backend(session_id, kind, **fields)
-
-
-def _note_failed(action: str, exc: BaseException, result: Result[JsonObject]) -> None:
-    """Say the bookkeeping failed, without making that the outcome.
-
-    These run after the work they describe. An artifact root that disappeared
-    under the service -- a disk cleanup, a scanner quarantine, a volume that
-    came back unmounted -- makes the store unopenable, and the exception used to
-    leave close_session, so a session that really had closed answered with a
-    traceback instead of an envelope and stayed CLOSING for good.
-
-    Swallowing it outright would be the opposite mistake: the session really did
-    open or close, but nothing recorded it, and an unattended caller would keep
-    working against an audit trail that quietly stopped. So it lands in ``meta``,
-    where it neither changes the result nor goes unseen.
-    """
-    from headless_re_mcp.error_boundary import record_exception
-
-    with suppress(BaseException):
-        record_exception(exc, context=f"bookkeeping:{action}")
-    with suppress(BaseException):
-        result.meta["persisted"] = False
-        result.meta["persist_error"] = f"{type(exc).__name__}: {exc}"[:200]
-
-
-def note_session_created(service: Any, binary: str, result: Result[JsonObject]) -> None:
-    try:
-        _ensure_repository(service).note_session_created(binary, result)
-    except BaseException as exc:  # noqa: BLE001 - reported in meta, never raised
-        _note_failed("session.created", exc, result)
-
-
-def note_session_closed(service: Any, session_id: str, result: Result[JsonObject]) -> None:
-    try:
-        session = service.registry.get(session_id)
-    except (KeyError, RuntimeError):
-        session = None
-    try:
-        _ensure_repository(service).note_session_closed(session_id, session, result)
-    except BaseException as exc:  # noqa: BLE001 - reported in meta, never raised
-        _note_failed("session.closed", exc, result)
 
 
 class UiDriveMixin:
@@ -277,8 +220,23 @@ class UiDriveMixin:
         )
 
 
-class ExtAnalysisMixin(UiDriveMixin):
-    """Optional backend and artifact operations with statically declared methods."""
+class ExtAnalysisMixin(
+    R2AnalysisMixin,
+    GhidraAnalysisMixin,
+    WindbgAnalysisMixin,
+    FridaAnalysisMixin,
+    ArtifactAnalysisMixin,
+    SessionInventoryMixin,
+    BatchAnalysisMixin,
+    UiDriveMixin,
+):
+    """Optional backend and artifact operations with statically declared methods.
+
+    Every domain is defined in its own ``service_ext_*`` module and composed
+    here in the order the methods had when this was a single class. The groups
+    below stay in this module because their tests patch module globals declared
+    here, which a name imported into another module would not see.
+    """
 
     # Supplied by AnalysisService, which this mixes into.
     services: ApplicationServices
@@ -297,617 +255,6 @@ class ExtAnalysisMixin(UiDriveMixin):
                 error=RpcError(code="not_found", message="capability not found", details={"id": capability_id}),
             )
         return _success({"capability": item})
-
-    def r2_open(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        try:
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"r2.open cannot run in {session.state.value} state"
-                )
-            exe = getattr(self.settings, "r2", None)
-            client = R2Client(Path(exe) if exe else None)
-            data = client.open(session.require_binary(), timeout=timeout)
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"r2.open cannot run in {session.state.value} state"
-                )
-            _record_backend(self, session_id, "radare2", endpoint="pipe")
-            _timeline_append(self, session_id, "r2.open", "r2 binary open validated")
-            return _success(data, session_id=session_id, backend="radare2")
-        except R2Error as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def r2_info(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        return _r2_request(self, session_id, ["i"], timeout=timeout)
-
-    def r2_functions(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        return _r2_request(self, session_id, ["aa", "aflj"], timeout=timeout)
-
-    def r2_strings(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        return _r2_request(self, session_id, ["izj"], timeout=timeout)
-
-    def r2_imports(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        return _r2_request(self, session_id, ["iij"], timeout=timeout)
-
-    def r2_exports(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        return _r2_request(self, session_id, ["iEj"], timeout=timeout)
-
-    def r2_disasm(
-        self, session_id: str, address: int, count: int = 32, timeout: float = 30.0
-    ) -> Result[JsonObject]:
-        try:
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"r2.disasm cannot run in {session.state.value} state"
-                )
-            exe = getattr(self.settings, "r2", None)
-            client = R2Client(Path(exe) if exe else None)
-            data = client.disasm(session.require_binary(), address, count=count, timeout=timeout)
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"r2.disasm cannot run in {session.state.value} state"
-                )
-            _timeline_append(self, session_id, "r2.disasm", "r2 disasm", address=address, count=count)
-            return _success(data, session_id=session_id, backend="radare2")
-        except R2Error as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def r2_xrefs(self, session_id: str, address: int, timeout: float = 30.0) -> Result[JsonObject]:
-        try:
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"r2.xrefs cannot run in {session.state.value} state"
-                )
-            exe = getattr(self.settings, "r2", None)
-            client = R2Client(Path(exe) if exe else None)
-            data = client.xrefs(session.require_binary(), address, timeout=timeout)
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"r2.xrefs cannot run in {session.state.value} state"
-                )
-            _timeline_append(self, session_id, "r2.xrefs", "r2 xrefs", address=address)
-            return _success(data, session_id=session_id, backend="radare2")
-        except R2Error as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def ghidra_analyze(self, session_id: str, timeout: float = 120.0) -> Result[JsonObject]:
-        try:
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"ghidra.analyze cannot run in {session.state.value} state"
-                )
-            client = GhidraClient(home=getattr(self.settings, "ghidra_home", None))
-            project = self.settings.artifact_root.expanduser().resolve() / "ghidra" / session_id
-            data = client.analyze_binary(session.require_binary(), project, timeout=timeout)
-            session = self.registry.get(session_id)
-            if session.state in {
-                SessionState.CLOSING,
-                SessionState.CLOSED,
-                SessionState.FAILED,
-            }:
-                raise InvalidStateTransition(
-                    f"ghidra.analyze cannot run in {session.state.value} state"
-                )
-            _record_backend(self, session_id, "ghidra", endpoint=str(project))
-            _timeline_append(self, session_id, "ghidra.analyze", "ghidra analyze finished")
-            return _success(data, session_id=session_id, backend="ghidra")
-        except GhidraError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def ghidra_functions(
-        self, session_id: str, limit: int = 256, timeout: float = 180.0
-    ) -> Result[JsonObject]:
-        return _ghidra_export(self, session_id, "functions", limit=limit, timeout=timeout)
-
-    def ghidra_symbols(
-        self, session_id: str, limit: int = 256, timeout: float = 180.0
-    ) -> Result[JsonObject]:
-        return _ghidra_export(self, session_id, "symbols", limit=limit, timeout=timeout)
-
-    def ghidra_xrefs(
-        self, session_id: str, address: str | int, limit: int = 256, timeout: float = 180.0
-    ) -> Result[JsonObject]:
-        return _ghidra_export(
-            self, session_id, "xrefs", limit=limit, address=address, timeout=timeout
-        )
-
-    def ghidra_decompile(
-        self, session_id: str, address: str | int, timeout: float = 180.0
-    ) -> Result[JsonObject]:
-        return _ghidra_export(self, session_id, "decompile", address=address, timeout=timeout)
-
-    def frida_attach(self, session_id: str) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = FridaClient()
-            data = client.attach(pid, allowed_pid=pid)
-            _record_backend(self, session_id, "frida", pid=pid)
-            _timeline_append(self, session_id, "frida.attach", "frida probe attach", pid=pid)
-            return _success(data, session_id=session_id, backend="frida")
-        except FridaError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def frida_modules(self, session_id: str, limit: int = 64) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = FridaClient()
-            data = client.modules(pid, allowed_pid=pid, limit=limit)
-            _timeline_append(self, session_id, "frida.modules", "frida modules listed", count=data.get("count"))
-            return _success(data, session_id=session_id, backend="frida")
-        except FridaError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def frida_exports(
-        self, session_id: str, module_name: str, limit: int = 64
-    ) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = FridaClient()
-            data = client.exports(pid, module_name, allowed_pid=pid, limit=limit)
-            _timeline_append(
-                self,
-                session_id,
-                "frida.exports",
-                "frida exports listed",
-                module=module_name,
-                count=data.get("count"),
-            )
-            return _success(data, session_id=session_id, backend="frida")
-        except FridaError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def frida_memory_read(
-        self, session_id: str, address: int, size: int
-    ) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = FridaClient()
-            data = client.memory_read(pid, address, size, allowed_pid=pid)
-            return _success(data, session_id=session_id, backend="frida")
-        except FridaError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def frida_hook_template(self, session_id: str, template: str = "noop") -> Result[JsonObject]:
-        try:
-            client = FridaClient()
-            # A device-connected session (APK/web) hooks its authorised device
-            # pid; a PE session keeps the local single-pid behaviour unchanged.
-            session = self.registry.get(session_id)
-            auth = session.metadata.get("frida_authorized")
-            if isinstance(auth, dict) and auth.get("pids"):
-                # Enforce the same open-session invariant the other device frida
-                # ops get from _frida_auth: a retained CLOSING/CLOSED/FAILED
-                # session still resolves and still carries frida_authorized
-                # (close transitions state but never clears metadata), so without
-                # this a late hook.template would inject a script into a device
-                # process for a session that is already gone. The PE branch below
-                # is already guarded -- _require_debuggee_pid fails once the
-                # debuggee is cleared on close.
-                if session.state in {
-                    SessionState.CLOSING,
-                    SessionState.CLOSED,
-                    SessionState.FAILED,
-                }:
-                    raise InvalidStateTransition(
-                        f"frida.hook.template cannot run in {session.state.value} state"
-                    )
-                pid = int(auth["pids"][-1])
-                data = client.hook_template_device(
-                    auth.get("device_id"), pid, template, allowed_pids=auth.get("pids", [])
-                )
-            else:
-                pid = _require_debuggee_pid(self, session_id)
-                data = client.hook_template(pid, template, allowed_pid=pid)
-            _timeline_append(
-                self,
-                session_id,
-                "frida.hook",
-                "frida hook template injected as a probe (not resident)",
-                template=template,
-            )
-            return _success(data, session_id=session_id, backend="frida")
-        except FridaError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def windbg_open_dump(
-        self,
-        dump_path: str,
-        commands: list[str] | None = None,
-        timeout: float = 60.0,
-        kernel: bool = False,
-    ) -> Result[JsonObject]:
-        try:
-            client = _windbg_client(self)
-            data = client.open_dump(
-                Path(dump_path),
-                commands or ["lm"],
-                timeout=timeout,
-                kernel=kernel,
-            )
-            return _success(data, backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)))
-        except BaseException as exc:
-            return _failure(exc)
-
-    def windbg_threads(self, dump_path: str, timeout: float = 60.0) -> Result[JsonObject]:
-        try:
-            client = _windbg_client(self)
-            return _success(client.threads(Path(dump_path), timeout=timeout), backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)))
-        except BaseException as exc:
-            return _failure(exc)
-
-    def windbg_modules(self, dump_path: str, timeout: float = 60.0) -> Result[JsonObject]:
-        try:
-            client = _windbg_client(self)
-            return _success(client.modules(Path(dump_path), timeout=timeout), backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)))
-        except BaseException as exc:
-            return _failure(exc)
-
-    def windbg_disasm(
-        self,
-        dump_path: str,
-        address: str | int,
-        length: int = 16,
-        timeout: float = 60.0,
-    ) -> Result[JsonObject]:
-        try:
-            client = _windbg_client(self)
-            return _success(
-                client.disasm(Path(dump_path), address, length=length, timeout=timeout),
-                backend="windbg",
-            )
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)))
-        except BaseException as exc:
-            return _failure(exc)
-
-    def windbg_attach(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = _windbg_client(self)
-            data = client.attach(pid, allowed_pid=pid, timeout=timeout)
-            _record_backend(self, session_id, "windbg", pid=pid)
-            _timeline_append(self, session_id, "windbg.attach", "windbg noninvasive attach probe", pid=pid)
-            return _success(data, session_id=session_id, backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def windbg_live_threads(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = _windbg_client(self)
-            data = client.live_threads(pid, allowed_pid=pid, timeout=timeout)
-            _timeline_append(self, session_id, "windbg.live_threads", "windbg live threads", pid=pid)
-            return _success(data, session_id=session_id, backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def windbg_live_modules(self, session_id: str, timeout: float = 30.0) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = _windbg_client(self)
-            data = client.live_modules(pid, allowed_pid=pid, timeout=timeout)
-            _timeline_append(self, session_id, "windbg.live_modules", "windbg live modules", pid=pid)
-            return _success(data, session_id=session_id, backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def windbg_live_disasm(
-        self,
-        session_id: str,
-        address: str | int,
-        length: int = 16,
-        timeout: float = 30.0,
-    ) -> Result[JsonObject]:
-        try:
-            pid = _require_debuggee_pid(self, session_id)
-            client = _windbg_client(self)
-            data = client.live_disasm(
-                pid, address, allowed_pid=pid, length=length, timeout=timeout
-            )
-            _timeline_append(
-                self, session_id, "windbg.live_disasm", "windbg live disasm", pid=pid, address=str(address)
-            )
-            return _success(data, session_id=session_id, backend="windbg")
-        except WindbgError as exc:
-            return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    # The store is not infallible, and these read paths used to assume it was.
-    # A metadata database that has been corrupted, quarantined or unmounted made
-    # them raise straight through the tool boundary, which is the one thing every
-    # tool is supposed never to do -- and it happens exactly when a caller is
-    # trying to find out what went wrong.
-
-    def artifacts_list(
-        self, session_id: str | None = None, offset: int = 0, limit: int = 50
-    ) -> Result[JsonObject]:
-        try:
-            return _success(
-                self.services.artifacts.list_artifacts(
-                    session_id,
-                    offset=offset,
-                    limit=limit,
-                )
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def artifacts_describe(self, artifact_id: str) -> Result[JsonObject]:
-        try:
-            item = self.services.artifacts.describe_artifact(artifact_id)
-        except BaseException as exc:
-            return _failure(exc)
-        if item is None:
-            return Result(ok=False, error=RpcError(code="not_found", message="artifact not found"))
-        return _success({"artifact": item})
-
-    def artifacts_read(
-        self, artifact_id: str, offset: int = 0, limit: int = 4096
-    ) -> Result[JsonObject]:
-        try:
-            return self._artifacts_read(artifact_id, offset=offset, limit=limit)
-        except BaseException as exc:
-            return _failure(exc)
-
-    def _artifacts_read(
-        self, artifact_id: str, *, offset: int, limit: int
-    ) -> Result[JsonObject]:
-        item = _ensure_repository(self).describe_artifact(artifact_id)
-        if item is None:
-            return Result(ok=False, error=RpcError(code="not_found", message="artifact not found"))
-        path = Path(str(item["path"])).resolve()
-        root = self.settings.artifact_root.expanduser().resolve()
-        if root not in path.parents and path.parent != root:
-            return Result(
-                ok=False,
-                error=RpcError(code="permission_denied", message="artifact path escapes artifact_root"),
-            )
-        if not path.is_file():
-            return Result(ok=False, error=RpcError(code="not_found", message="artifact file missing"))
-        limit = max(1, min(int(limit), 256 * 1024))
-        offset = max(0, int(offset))
-        # Seek rather than read-then-slice. Artifacts here are process dumps and
-        # traces: measured on a 200 MB one, twenty paginated 256 KiB reads spiked
-        # to 243 MB of RSS against a 42 MB baseline and touched 4 GB to serve
-        # 5 MB, because every page re-read the whole file. A 2 GB dump would
-        # simply not fit.
-        with path.open("rb") as stream:
-            size = os.fstat(stream.fileno()).st_size
-            stream.seek(offset)
-            data = stream.read(limit)
-        return _success(
-            {
-                "artifact_id": artifact_id,
-                "offset": offset,
-                "limit": limit,
-                "size": size,
-                "encoding": "hex",
-                "data": data.hex(),
-            }
-        )
-
-    def artifacts_gc(self, max_total_bytes: int = 512 * 1024 * 1024) -> Result[JsonObject]:
-        try:
-            return _success(
-                self.services.artifacts.gc_artifacts(max_total_bytes=max_total_bytes)
-            )
-        except BaseException as exc:
-            return _failure(exc)
-
-    def timeline_list(
-        self, session_id: str, offset: int = 0, limit: int = 100
-    ) -> Result[JsonObject]:
-        try:
-            return _success(
-                self.services.artifacts.list_timeline(
-                    session_id,
-                    offset=offset,
-                    limit=limit,
-                )
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def sessions_unclean(self, offset: int = 0, limit: int = 100) -> Result[JsonObject]:
-        try:
-            items, total = _ensure_repository(self).list_unclean_sessions(
-                offset=offset, limit=limit
-            )
-        except BaseException as exc:
-            return _failure(exc)
-        start = max(0, int(offset))
-        return _success(
-            {
-                "sessions": items,
-                "count": len(items),
-                "total": total,
-                "offset": start,
-                "has_more": start + len(items) < total,
-            }
-        )
-
-    def peek_session_record(self, session_id: str) -> Result[JsonObject]:
-        """Live session if this process still has it, otherwise the stored row.
-
-        After a console restart unclean rows are hydrated back into the
-        registry (same id, dormant). last-known still answers for ids that
-        were closed or never restored.
-        """
-        try:
-            try:
-                session = self.registry.get(session_id)
-            except SessionNotFound:
-                session = None
-            if session is not None:
-                binary = str(session.locator or session.binary or "")
-                state = session.state.value if hasattr(session.state, "value") else str(session.state)
-                return _success(
-                    {
-                        "live": True,
-                        "id": session.id,
-                        "binary": binary,
-                        "state": state,
-                    }
-                )
-            row = _ensure_repository(self).peek_session(session_id)
-            if not row:
-                raise SessionNotFound.for_id(session_id)
-            return _success(
-                {
-                    "live": False,
-                    "id": str(row.get("id") or session_id),
-                    "binary": str(row.get("binary") or ""),
-                    "state": row.get("state"),
-                    "updated_at": row.get("updated_at"),
-                }
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def audit_list(
-        self, session_id: str | None = None, offset: int = 0, limit: int = 50
-    ) -> Result[JsonObject]:
-        try:
-            return _success(
-                self.services.artifacts.list_audit(
-                    session_id,
-                    offset=offset,
-                    limit=limit,
-                )
-            )
-        except BaseException as exc:
-            return _failure(exc, session_id=session_id)
-
-    def batch_analyze(
-        self,
-        binaries: Sequence[str],
-        *,
-        max_workers: int = 2,
-        open_static: bool = True,
-    ) -> Result[JsonObject]:
-        """Create one session per binary with bounded parallelism.
-
-        Each entry succeeds or fails on its own so a single bad sample cannot
-        abort the batch. Parallelism is capped because every static backend is a
-        real analyser process, not a coroutine.
-        """
-        try:
-            paths = [str(item).strip() for item in binaries if str(item).strip()]
-            if not paths:
-                raise ValueError("binaries must contain at least one path")
-            if len(paths) > 32:
-                raise ValueError("binaries must contain at most 32 paths")
-            if (
-                isinstance(max_workers, bool)
-                or type(max_workers) is not int
-                or not 1 <= max_workers <= 8
-            ):
-                raise ValueError("max_workers must be 1..8")
-
-            def analyse(path: str) -> JsonObject:
-                entry: JsonObject = {"binary": path, "ok": False, "session_id": None}
-                created = self.create_session(path)
-                if not created.ok or created.data is None:
-                    if created.error is not None:
-                        entry["error"] = created.error.model_dump(mode="json")
-                    return entry
-                session = created.data.get("session")
-                if not isinstance(session, dict):
-                    entry["error"] = {"code": "rpc_protocol_error", "message": "no session"}
-                    return entry
-                session_id = str(session["id"])
-                entry["session_id"] = session_id
-                entry["ok"] = True
-                if open_static:
-                    opened = self.open_static(session_id)
-                    entry["static_open"] = bool(opened.ok)
-                    if not opened.ok:
-                        entry["ok"] = False
-                        if opened.error is not None:
-                            entry["error"] = opened.error.model_dump(mode="json")
-                return entry
-
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                entries = list(pool.map(analyse, paths))
-
-            succeeded = sum(1 for entry in entries if entry["ok"])
-            return _success(
-                {
-                    "entries": entries,
-                    "count": len(entries),
-                    "succeeded": succeeded,
-                    "failed": len(entries) - succeeded,
-                    "max_workers": max_workers,
-                }
-            )
-        except BaseException as exc:
-            return _failure(exc)
 
     def knowledge_record(
         self,
@@ -1077,128 +424,6 @@ class ExtAnalysisMixin(UiDriveMixin):
         payload = TELEMETRY.metrics()
         payload["recent"] = TELEMETRY.recent(limit)
         return _success(payload)
-
-
-def _require_debuggee_pid(service: Any, session_id: str) -> int:
-    state = service.dynamic_state(session_id)
-    if not state.ok or state.data is None:
-        raise XdbgRpcError("invalid_state", "cannot read dynamic state for optional backend")
-    pid = state.data.get("debuggee_pid")
-    if not isinstance(pid, int) or pid <= 0:
-        raise XdbgRpcError("invalid_state", "no active debuggee for optional backend")
-    return pid
-
-
-def _windbg_client(service: Any) -> WindbgClient:
-    if not is_windows_host():
-        raise WindbgError(
-            "unsupported_on_platform",
-            "WinDbg/cdb is available only on Windows",
-            **unsupported_on_platform_details("windbg"),
-        )
-    cdb = getattr(service.settings, "cdb", None)
-    allow_kernel = bool(getattr(service.settings, "windbg_allow_kernel", False))
-    return WindbgClient(Path(cdb) if cdb else None, allow_kernel=allow_kernel)
-
-
-def _r2_request(service: Any, session_id: str, commands: list[str], *, timeout: float) -> Result[JsonObject]:
-    try:
-        session = service.registry.get(session_id)
-        if session.state in {
-            SessionState.CLOSING,
-            SessionState.CLOSED,
-            SessionState.FAILED,
-        }:
-            raise InvalidStateTransition(
-                f"r2 request cannot run in {session.state.value} state"
-            )
-        exe = getattr(service.settings, "r2", None)
-        client = R2Client(Path(exe) if exe else None)
-        data = client.run(session.require_binary(), commands, timeout=timeout)
-        session = service.registry.get(session_id)
-        if session.state in {
-            SessionState.CLOSING,
-            SessionState.CLOSED,
-            SessionState.FAILED,
-        }:
-            raise InvalidStateTransition(
-                f"r2 request cannot run in {session.state.value} state"
-            )
-        _record_backend(service, session_id, "radare2", endpoint="pipe")
-        _timeline_append(service, session_id, "r2.request", "r2 whitelist command", commands=commands)
-        return _success(data, session_id=session_id, backend="radare2")
-    except R2Error as exc:
-        return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-    except BaseException as exc:
-        return _failure(exc, session_id=session_id)
-
-
-def _ghidra_export(
-    service: Any,
-    session_id: str,
-    mode: str,
-    *,
-    limit: int = 256,
-    address: str | int | None = None,
-    timeout: float = 180.0,
-) -> Result[JsonObject]:
-    try:
-        session = service.registry.get(session_id)
-        if session.state in {
-            SessionState.CLOSING,
-            SessionState.CLOSED,
-            SessionState.FAILED,
-        }:
-            raise InvalidStateTransition(
-                f"ghidra.{mode} cannot run in {session.state.value} state"
-            )
-        client = GhidraClient(home=getattr(service.settings, "ghidra_home", None))
-        project = service.settings.artifact_root.expanduser().resolve() / "ghidra" / session_id
-        if mode == "functions":
-            data = client.functions(session.require_binary(), project, limit=limit, timeout=timeout)
-        elif mode == "symbols":
-            data = client.symbols(session.require_binary(), project, limit=limit, timeout=timeout)
-        elif mode == "xrefs":
-            if address is None:
-                raise GhidraError("invalid_params", "address required for ghidra.xrefs")
-            data = client.xrefs(session.require_binary(), project, address, limit=limit, timeout=timeout)
-        elif mode == "decompile":
-            if address is None:
-                raise GhidraError("invalid_params", "address required for ghidra.decompile")
-            data = client.decompile(session.require_binary(), project, address, timeout=timeout)
-        else:
-            raise GhidraError("invalid_params", "unknown ghidra export mode", mode=mode)
-        session = service.registry.get(session_id)
-        if session.state in {
-            SessionState.CLOSING,
-            SessionState.CLOSED,
-            SessionState.FAILED,
-        }:
-            raise InvalidStateTransition(
-                f"ghidra.{mode} cannot run in {session.state.value} state"
-            )
-        _record_backend(service, session_id, "ghidra", endpoint=str(project))
-        _timeline_append(service, session_id, f"ghidra.{mode}", f"ghidra {mode} export")
-        export_path = data.get("export_path")
-        if isinstance(export_path, str) and Path(export_path).is_file():
-            exported = Path(export_path)
-            # Hashed in chunks like every other artifact here: a full-program
-            # decompilation is the one export big enough to matter.
-            art = _record_artifact(
-                service,
-                session_id=session_id,
-                kind=f"ghidra_{mode}",
-                path=export_path,
-                sha256=file_sha256(exported),
-                source=f"ghidra.{mode}",
-                size=exported.stat().st_size,
-            )
-            data["artifact_id"] = art["id"]
-        return _success(data, session_id=session_id, backend="ghidra")
-    except GhidraError as exc:
-        return _failure(XdbgRpcError(exc.code, exc.message, details=dict(exc.details)), session_id=session_id)
-    except BaseException as exc:
-        return _failure(exc, session_id=session_id)
 
 
 def _ui_drive(
