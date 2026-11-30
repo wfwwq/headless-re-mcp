@@ -80,12 +80,16 @@ def probe_store(repository: _Repository) -> Check:
         # One page: the probe is asking whether the store answers, not how much
         # it has to say, and a busy deployment can have thousands of these.
         repository.list_unclean_sessions(limit=1)
+    except KeyboardInterrupt:
+        raise
     except BaseException as exc:  # noqa: BLE001 - reported, never raised at a probe
         return Check("store", False, _describe(exc))
     writable = getattr(repository, "check_writable", None)
     if callable(writable):
         try:
             writable()
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:  # noqa: BLE001 - reported, never raised at a probe
             return Check("store", False, _describe(exc))
         return Check("store", True, "readable and writable")

@@ -76,6 +76,8 @@ def _event_tail(
     try:
         latest = int(log.latest_sequence)
         batch = log.read_after(max(0, latest - limit), limit=limit).batch
+    except KeyboardInterrupt:
+        raise
     except BaseException as exc:  # noqa: BLE001 - a frame has to render regardless
         return None, {"code": "events_unavailable", "message": str(exc)}
     return {

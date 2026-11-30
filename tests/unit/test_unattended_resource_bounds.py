@@ -433,15 +433,16 @@ class TestConcurrentStartDoesNotLeakABackend:
         assert backend._instances == {}
 
     def test_a_second_web_open_is_refused_while_the_first_is_reserved(self) -> None:
-        from headless_re_mcp.backends.web.client import _OPENING, WebBackend, WebError
+        from headless_re_mcp.backends.web.client import WebBackend, WebError, _Opening
 
         backend = WebBackend()
         backend._check_available = lambda: None  # type: ignore[method-assign]
-        backend._sessions["s"] = _OPENING  # type: ignore[assignment]
+        reservation = _Opening()
+        backend._sessions["s"] = reservation
         with pytest.raises(WebError) as caught:
             backend.open("s", "http://example.com")
         assert caught.value.code == "invalid_state"
-        assert backend._sessions["s"] is _OPENING
+        assert backend._sessions["s"] is reservation
 
     def test_a_closed_open_does_not_install_over_a_later_reservation(
         self, monkeypatch: Any

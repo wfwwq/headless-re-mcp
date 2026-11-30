@@ -18,13 +18,16 @@ import uuid
 from collections.abc import Callable
 from pathlib import Path
 from types import TracebackType
-from typing import Any, ParamSpec, TypeVar
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 from headless_re_mcp.logging_setup import (
     UtcFormatter,
     attach_rotating_handler,
     resolve_log_dir,
 )
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -153,6 +156,8 @@ def guard_tool_handler(
     def guarded(*args: P.args, **kwargs: P.kwargs) -> JsonObject:
         try:
             return handler(*args, **kwargs)
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:  # noqa: BLE001 - tool code cannot terminate the server
             return exception_envelope(exc, context=f"tool:{tool_name}")
 
@@ -247,13 +252,13 @@ def install_global_exception_hooks(context: str = "process") -> Path:
     return log_path
 
 
-def register_fastapi_exception_boundary(app: Any) -> None:
+def register_fastapi_exception_boundary(app: FastAPI) -> None:
     """Return unexpected Web failures as JSON while preserving FastAPI's HTTP errors."""
 
     from fastapi import Request
     from fastapi.responses import JSONResponse
 
-    @app.exception_handler(Exception)  # type: ignore[untyped-decorator]
+    @app.exception_handler(Exception)
     async def unexpected_web_exception(request: Request, exc: Exception) -> JSONResponse:
         payload = exception_envelope(exc, context=f"web:{request.method}:{request.url.path}")
         return JSONResponse(payload, status_code=500)

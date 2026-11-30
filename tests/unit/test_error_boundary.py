@@ -311,3 +311,23 @@ def test_the_asyncio_hook_logs_unawaited_failures_and_scrubs_secrets(
 def test_installing_the_asyncio_hook_outside_a_loop_is_a_quiet_no_op() -> None:
     """install_global_exception_hooks runs before any loop exists; it must not raise."""
     boundary.install_asyncio_exception_handler()
+
+
+def test_guarded_tool_keyboard_interrupt_still_stops_the_process(
+    incident_log: Path,
+) -> None:
+    """The server-survival guard keeps SystemExit in, but not Ctrl-C.
+
+    ``test_tool_system_exit_cannot_terminate_server`` pins a tool's SystemExit
+    becoming an envelope. KeyboardInterrupt is different: it arrives from the
+    operator, and swallowing it would make the guarded transports the one
+    place Ctrl-C stops working.
+    """
+
+    def interrupted() -> dict[str, object]:
+        raise KeyboardInterrupt
+
+    guarded = boundary.guard_tool_handler(interrupted, tool_name="test.ctrlc")
+    with pytest.raises(KeyboardInterrupt):
+        guarded()
+    assert not incident_log.exists()

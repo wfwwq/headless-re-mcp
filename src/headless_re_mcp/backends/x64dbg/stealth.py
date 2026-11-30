@@ -362,10 +362,15 @@ def _find_named(root: Path, name: str) -> Path | None:
     return matches[0] if matches else None
 
 
+class _CasePreservingParser(configparser.ConfigParser):
+    """Keep INI keys verbatim: the debugger's option names are case-sensitive."""
+
+    def optionxform(self, optionstr: str) -> str:
+        return optionstr
+
+
 def _parser() -> configparser.ConfigParser:
-    parser = configparser.ConfigParser(interpolation=None)
-    parser.optionxform = str  # type: ignore[assignment]
-    return parser
+    return _CasePreservingParser(interpolation=None)
 
 
 def _seed_parser() -> configparser.ConfigParser:

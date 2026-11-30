@@ -565,7 +565,11 @@ class TraceMixin:
                 state.last_status = dict(stopped)
             state.active = False
             return True
+        except KeyboardInterrupt:
+            raise
         except BaseException:
+            # Teardown is best effort: the caller is already reporting the
+            # failure that got here, and a second one must not replace it.
             return False
     def _finalize_trace_artifact(
         self,

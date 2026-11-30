@@ -479,7 +479,7 @@ def test_on_console_counts_a_dropped_entry_when_the_ring_is_full(
 
 def test_status_reports_an_opening_reservation() -> None:
     backend = WebBackend()
-    backend._sessions["s"] = object()  # type: ignore[assignment]
+    backend._sessions["s"] = web_client._Opening()
 
     assert backend.status("s") == {"open": False, "opening": True}
 
@@ -808,7 +808,7 @@ def test_open_leaves_a_foreign_reservation_untouched_when_launch_fails(
         def call(self, work: Any, *, timeout: float = web_client._CALL_TIMEOUT) -> Any:
             # A concurrent close claims the slot before the failing launch runs.
             with backend._lock:
-                backend._sessions["s"] = object()  # type: ignore[assignment]
+                backend._sessions["s"] = web_client._Opening()
             return super().call(work, timeout=timeout)
 
     monkeypatch.setattr(web_client, "_Runner", _RacingRunner)
@@ -818,7 +818,7 @@ def test_open_leaves_a_foreign_reservation_untouched_when_launch_fails(
 
     assert caught.value.code == "backend_error"
     # The reservation now belongs to someone else, so open must not pop it.
-    assert type(backend._sessions.get("s")) is object
+    assert isinstance(backend._sessions.get("s"), web_client._Opening)
 
 
 def test_open_detects_a_session_closed_during_launch(
@@ -835,7 +835,7 @@ def test_open_detects_a_session_closed_during_launch(
             result = super().call(work, timeout=timeout)
             # Simulate a concurrent web.close swapping the reservation out.
             with backend._lock:
-                backend._sessions["s"] = object()  # type: ignore[assignment]
+                backend._sessions["s"] = web_client._Opening()
             return result
 
     monkeypatch.setattr(web_client, "_Runner", _RacingRunner)

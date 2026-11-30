@@ -370,7 +370,7 @@ def test_runner_helper_refuses_a_handle_without_a_thread() -> None:
 
 def test_status_reports_opening_and_foreign_handles() -> None:
     backend = WebBackend()
-    backend._sessions["opening"] = object()  # type: ignore[assignment]
+    backend._sessions["opening"] = web._Opening()
     backend._sessions["foreign"] = SimpleNamespace()  # type: ignore[assignment]
     assert backend.status("missing") == {"open": False}
     assert backend.status("opening") == {"open": False, "opening": True}
@@ -678,7 +678,7 @@ def test_close_reports_no_session() -> None:
 
 def test_close_reports_an_aborted_open() -> None:
     backend = WebBackend()
-    backend._sessions["s"] = object()  # type: ignore[assignment]
+    backend._sessions["s"] = web._Opening()
     assert backend.close("s") == {"closed": True, "note": "open was aborted"}
 
 
@@ -721,8 +721,8 @@ def test_close_of_a_healthy_runner_is_clean() -> None:
 
 def test_close_all_tears_down_every_session(monkeypatch: pytest.MonkeyPatch) -> None:
     backend = WebBackend()
-    backend._sessions["a"] = object()  # type: ignore[assignment]
-    backend._sessions["b"] = object()  # type: ignore[assignment]
+    backend._sessions["a"] = web._Opening()
+    backend._sessions["b"] = web._Opening()
     backend.close_all()
     assert backend._sessions == {}
 

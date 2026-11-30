@@ -114,7 +114,7 @@ def inspect_dotnet(path: str | Path, *, require_verified: bool = False) -> Dotne
         data = pe_mod._read_pe_bytes(target)  # noqa: SLF001
         # Reuse layout helpers via private APIs carefully through scan already done.
         layout = pe_mod._parse_layout(data)  # noqa: SLF001
-    except Exception as exc:  # pragma: no cover - scan_pe already validated
+    except (OSError, PeFormatError) as exc:  # pragma: no cover - scan_pe validated it
         raise DotnetInspectError("invalid_pe", str(exc)) from exc
 
     rva, size = pe_mod._directory(layout, _DIRECTORY_COM_DESCRIPTOR)  # noqa: SLF001
@@ -302,7 +302,7 @@ def _parse_metadata_root(
     stats: MetadataStats | None = None
     try:
         module_name, assembly_name, stats = _parse_tables_and_names(meta, stream_map)
-    except Exception:
+    except Exception:  # noqa: BLE001 - inspection is best effort for a hostile PE
         module_name = None
         assembly_name = None
         stats = None

@@ -579,7 +579,11 @@ class UnpackCliMixin:
                         cand = annotated.get("debuggee_pid")
                         if isinstance(cand, int) and cand > 0:
                             debuggee_pid = cand
+                except KeyboardInterrupt:
+                    raise
                 except BaseException:
+                    # The annotation is a convenience; an unreadable dynamic
+                    # state still answers the structured debuggee_required.
                     debuggee_pid = None
             if debuggee_pid is None or debuggee_pid <= 0:
                 return Result[JsonObject](
