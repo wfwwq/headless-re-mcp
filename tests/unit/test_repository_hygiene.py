@@ -67,6 +67,8 @@ def test_public_root_and_script_entries_are_deliberately_small() -> None:
         "install_service.ps1",
         "sync_external_x64dbg.ps1",
         "verify_msi.ps1",
+        # Splits the unit suite across CI shards; see .github/workflows/ci.yml.
+        "ci_shard.py",
     }
 
 
