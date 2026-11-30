@@ -43,7 +43,7 @@ export function App() {
       onRemoveThread={(id) => void wb.thread.remove(id)}
       onRenameThread={(id, title) => void wb.thread.rename(id, title)}
       onSelectSession={(id) => void wb.sessions.change(id)}
-      onRefreshSessions={() => void wb.sessions.load().catch(() => undefined)}
+      onRefreshSessions={wb.sessions.refresh}
       onPick={() => void wb.sessions.pick()}
       onOpen={() => void wb.sessions.openPath(wb.sessions.binaryPath)}
       onClose={onClose}

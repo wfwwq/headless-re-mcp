@@ -99,6 +99,10 @@ export function useWorkbench() {
     if (hashReady) writeThreadHash(state.selectedThread);
   }, [hashReady, state.selectedThread]);
 
+  const refreshSessions = useCallback(() => {
+    void sessions.load().catch((reason) => onError(describeError(reason)));
+  }, [onError, sessions]);
+
   const liveSessionId = boundSessionId(sessions.sessionId, sessions.sessions);
   const liveSession = sessions.sessions.find((session) => session.id === liveSessionId) ?? null;
   const copy = openTargetCopy({
@@ -114,7 +118,7 @@ export function useWorkbench() {
     clearError,
     personaTitle,
     workspace,
-    sessions,
+    sessions: { ...sessions, refresh: refreshSessions },
     thread: {
       load: conversation.loadThreads,
       select: conversation.selectThread,
