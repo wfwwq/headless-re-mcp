@@ -11,19 +11,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  quality:
+  # Time budget (measured on 4-vCPU Linux with --cov: unit suite 1m43s at -n 4 vs
+  # 3m21s serial; Windows is estimated 2-4x that): quality-static <=4m (job 20m),
+  # quality-tests <=7m on 3.12 and <=10m on 3.11 (step 22m, job 30m), linux-quality
+  # ~4m serial (step 20m, job 30m), webui ~6m (job 20m). Every step timeout sits
+  # under its job ceiling so an overrun fails with its log instead of being cut off.
+  quality-static:
     runs-on: windows-latest
-    # A hung backend probe used to burn the full six-hour default before anyone
-    # noticed the job was not going to finish. The ceiling is generous because
-    # the unit suite keeps growing and Windows is the slowest runner; the step
-    # timeout below fails first so a genuine hang still names itself.
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        # requires-python promises 3.11, so 3.11 has to be exercised or the
-        # promise is untested.
-        python-version: ["3.11", "3.12"]
+    # Static checks are interpreter-independent, so they run once on 3.12 instead
+    # of twice; the matrix only bought runner time, not coverage.
+    timeout-minutes: 20
     defaults:
       run:
         shell: pwsh
@@ -32,7 +29,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
 
       - name: Install package
         run: |
@@ -53,28 +50,6 @@ jobs:
 
       - name: Python dependency audit
         run: python -m pip_audit --skip-editable --progress-spinner=off
-
-      - name: Unit tests
-        # -rs prints every skip reason: a suite that quietly skips half of
-        # itself reads exactly like a suite that passed.
-        # A single stuck process-backed test must name itself and fail before
-        # the 30-minute job deadline erases the useful per-test context.
-        # The step timeout exists because the job timeout has been observed to
-        # cancel the whole job with its logs unrecoverable; failing the step
-        # instead keeps the transcript and still uploads coverage. It sits below
-        # the job ceiling so a stuck test fails here (with context) rather than
-        # tripping the job deadline; raised as the growing suite pushed Windows
-        # 3.11 past the old 25-minute wall.
-        timeout-minutes: 38
-        run: python -m pytest tests/unit -q -rs --tb=short --timeout=120 --cov --cov-report=term --cov-report=xml
-
-      - name: Upload coverage
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-${{ matrix.python-version }}
-          path: coverage.xml
-          if-no-files-found: warn
 
       - name: License and lock consistency
         run: |
@@ -97,6 +72,52 @@ jobs:
           $j = Get-Content artifacts_ci_openai.json -Raw | ConvertFrom-Json
           if ($j.count -lt 1) { throw "openai bridge exported no tools" }
           Write-Host "openai tools: $($j.count)"
+
+  quality-tests:
+    runs-on: windows-latest
+    # Two live floors. The step fails at 22m with its log intact; the job ceiling
+    # at 30m only catches a wedged runner that ignores the step timeout, which is
+    # what used to erase the transcript when both legs tripped the 45m ceiling.
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # requires-python promises 3.11, so 3.11 has to be exercised or the
+        # promise is untested. 3.12 is the faster leg and holds coverage.
+        python-version: ["3.11", "3.12"]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install package
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[test,dev,web]"
+
+      - name: Unit tests
+        # -rs prints every skip reason: a suite that quietly skips half of
+        # itself reads exactly like a suite that passed.
+        # -n 4 matches the 4-vCPU hosted runner, and --dist loadfile keeps every
+        # module on a single worker so module-level state and fixtures stay
+        # intact. -m "not slow" reserves the slow lane for the nightly run.
+        # The step timeout sits below the job ceiling so a stuck test fails here
+        # with its context rather than tripping the job deadline.
+        timeout-minutes: 22
+        run: python -m pytest tests/unit -q -rs -n 4 --dist loadfile -m "not slow" --tb=short --timeout=120 --cov --cov-report=term --cov-report=xml
+
+      - name: Upload coverage
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-${{ matrix.python-version }}
+          path: coverage.xml
+          if-no-files-found: warn
 
   linux-quality:
     runs-on: ubuntu-latest
@@ -133,7 +154,7 @@ jobs:
         # itself, and a wedged step fails with its logs instead of the job
         # timeout cancelling the whole job and losing them.
         timeout-minutes: 20
-        run: python -m pytest tests/unit -q -rs --tb=short --timeout=120 --cov --cov-report=term
+        run: python -m pytest tests/unit -q -rs -m "not slow" --tb=short --timeout=120 --cov --cov-report=term
 
       - name: Doctor and core service smoke
         run: |
