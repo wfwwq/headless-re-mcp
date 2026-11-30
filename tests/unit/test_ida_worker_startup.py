@@ -14,7 +14,7 @@ from headless_re_mcp.backends.ida.client import (
     next_receive_deadline,
     startup_receive_remaining,
 )
-from headless_re_mcp.backends.ida.worker import (
+from headless_re_mcp.backends.ida.worker_idb import (
     _DATABASE_IN_USE,
     _complete_idb_exists,
     _discard_crash_idb,

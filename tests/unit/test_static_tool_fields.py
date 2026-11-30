@@ -7,6 +7,26 @@ from pathlib import Path
 
 from headless_re_mcp.tools.core import build_static_core_tools
 
+ROOT = Path(__file__).resolve().parents[2]
+_WORKER_MODULES = (
+    "worker_protocol.py",
+    "worker_idb.py",
+    "worker_queries.py",
+    "worker_mutations.py",
+    "worker.py",
+)
+
+
+def _worker_source() -> str:
+    """The worker's source as one text, in the order its modules were split from.
+
+    The command bodies used to sit in one module and the windows asserted below
+    are slices of that text. Reading the split modules in their original order
+    keeps every window and boundary pointing at the same code.
+    """
+    base = ROOT / "src" / "headless_re_mcp" / "backends" / "ida"
+    return "".join((base / name).read_text(encoding="utf-8") for name in _WORKER_MODULES)
+
 
 def _docstring(name: str) -> str:
     source = Path(build_static_core_tools.__code__.co_filename).read_text(encoding="utf-8")
@@ -30,14 +50,7 @@ def test_static_functions_description_names_items_not_functions() -> None:
     assert "no functions field" in described
     assert "address" in described
     assert "end" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _functions")
     chunk = worker[start : start + 900]
     assert '"items": items' in chunk
@@ -56,14 +69,7 @@ def test_static_decompile_description_names_code_not_text() -> None:
     assert "no text field" in described
     assert "address" in described
     assert "end" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _decompile")
     chunk = worker[start : worker.index("def _require_function", start)]
     assert '"code": text' in chunk
@@ -85,14 +91,7 @@ def test_static_strings_description_names_items_and_value() -> None:
     assert "no strings field" in described
     assert "no text field" in described
     assert "value" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _strings")
     chunk = worker[start : worker.index("def _decompile", start)]
     assert '"items": items' in chunk
@@ -113,14 +112,7 @@ def test_static_disassemble_description_names_instructions() -> None:
     assert "Answers with instructions" in joined
     assert "no items field" in joined
     assert "no disassembly field" in joined
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _disassemble")
     chunk = worker[start : worker.index("def _xref_type_name", start)]
     assert '"instructions": instructions' in chunk
@@ -139,14 +131,7 @@ def test_static_bytes_read_description_names_hex() -> None:
     assert "Answers with hex" in described
     assert "no bytes field" in described
     assert "no data field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _bytes_read")
     chunk = worker[start : worker.index("def _normalize_bin_pattern", start)]
     assert '"hex": data.hex()' in chunk
@@ -168,14 +153,7 @@ def test_static_segments_description_names_items_not_segments() -> None:
     assert "no segments field" in described
     assert "perm" in described
     assert "start" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _segments")
     chunk = worker[start : worker.index("def _imports", start)]
     assert "return _page_items(items, offset, limit)" in chunk
@@ -200,14 +178,7 @@ def test_static_imports_description_names_items_not_imports() -> None:
     assert "Answers with items" in described
     assert "no imports field" in described
     assert "ordinal" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _imports")
     chunk = worker[start : worker.index("def _exports", start)]
     assert "return _page_items(items, offset, limit)" in chunk
@@ -228,14 +199,7 @@ def test_static_exports_description_names_items_not_exports() -> None:
     assert "Answers with items" in described
     assert "no exports field" in described
     assert "ordinal" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _exports")
     chunk = worker[start : worker.index("def _entrypoints", start)]
     assert "return _page_items(items, offset, limit)" in chunk
@@ -256,14 +220,7 @@ def test_static_entrypoints_description_names_items_not_entrypoints() -> None:
     assert "Answers with items" in described
     assert "no entrypoints field" in described
     assert "kind" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _entrypoints")
     chunk = worker[start : worker.index("def _disassemble", start)]
     assert "return _page_items(unique, offset, limit)" in chunk
@@ -284,14 +241,7 @@ def test_static_xrefs_to_description_names_frm_not_from() -> None:
     assert "frm" in described
     assert "no from field" in described
     assert "no xrefs field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _xrefs_to")
     chunk = worker[start : worker.index("def _xrefs_from", start)]
     assert '"frm": int(xref.frm)' in chunk
@@ -312,14 +262,7 @@ def test_static_xrefs_from_description_names_frm_not_from() -> None:
     assert "frm" in described
     assert "no from field" in described
     assert "no xrefs field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _xrefs_from")
     chunk = worker[start : worker.index("def _callers", start)]
     assert '"frm": int(xref.frm)' in chunk
@@ -340,14 +283,7 @@ def test_static_callers_description_names_items_not_callers() -> None:
     assert "Answers with items" in described
     assert "no callers field" in described
     assert "site" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _callers")
     chunk = worker[start : worker.index("def _callees", start)]
     assert '"site": int(xref.frm)' in chunk
@@ -367,14 +303,7 @@ def test_static_callees_description_names_items_not_callees() -> None:
     assert "Answers with items" in described
     assert "no callees field" in described
     assert "site" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _callees")
     chunk = worker[start : worker.index("def _functions", start)]
     assert '"site": int(xref.frm)' in chunk
@@ -394,14 +323,7 @@ def test_static_basic_blocks_description_names_items_not_blocks() -> None:
     assert "Answers with items" in described
     assert "no blocks field" in described
     assert "succ_ids" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _basic_blocks")
     chunk = worker[start : worker.index("def _cfg", start)]
     assert '"succ_ids"' in chunk
@@ -421,14 +343,7 @@ def test_static_cfg_description_names_nodes_and_edges_not_cfg() -> None:
     assert "Answers with nodes" in described
     assert "edges" in described
     assert "no cfg field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _cfg")
     chunk = worker[start : worker.index("def _names", start)]
     assert '"nodes": nodes' in chunk
@@ -448,14 +363,7 @@ def test_static_globals_description_names_items_not_globals() -> None:
     assert "Answers with items" in described
     assert "no globals field" in described
     assert "is_data" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _globals")
     chunk = worker[start : worker.index("def _iter_numbered_types", start)]
     assert '"is_data"' in chunk
@@ -474,14 +382,7 @@ def test_static_names_description_names_items_not_names() -> None:
     described = " ".join(_docstring("static_names").split())
     assert "Answers with items" in described
     assert "no names field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _names")
     chunk = worker[start : worker.index("def _globals", start)]
     assert "return _page_items(items, offset, limit)" in chunk
@@ -502,14 +403,7 @@ def test_static_types_description_names_items_not_types() -> None:
     assert "Answers with items" in described
     assert "no types field" in described
     assert "ordinal" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _types")
     chunk = worker[start : worker.index("def _structs", start)]
     assert "return payload" in chunk
@@ -529,14 +423,7 @@ def test_static_structs_description_names_items_not_structs() -> None:
     assert "Answers with items" in described
     assert "no structs field" in described
     assert "ordinal" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _structs")
     chunk = worker[start : worker.index("def _enums", start)]
     assert "return _page_items(items, offset, limit)" in chunk
@@ -555,14 +442,7 @@ def test_static_enums_description_names_items_not_enums() -> None:
     assert "Answers with items" in described
     assert "no enums field" in described
     assert "ordinal" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _enums")
     chunk = worker[start : worker.index("def _bytes_read", start)]
     assert "return _page_items(items, offset, limit)" in chunk
@@ -581,14 +461,7 @@ def test_static_search_bytes_description_names_items_not_matches() -> None:
     assert "Answers with items" in described
     assert "no matches field" in described
     assert "normalized_pattern" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _search_bytes")
     chunk = worker[start : worker.index("def _search_text", start)]
     assert "payload = _page_items(matches, offset, limit)" in chunk
@@ -607,14 +480,7 @@ def test_static_search_text_description_names_items_not_matches() -> None:
     described = " ".join(_docstring("static_search_text").split())
     assert "Answers with items" in described
     assert "no matches field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _search_text")
     chunk = worker[start : worker.index("def _search_immediate", start)]
     assert "payload = _page_items(matches, offset, limit)" in chunk
@@ -633,14 +499,7 @@ def test_static_search_immediate_description_names_items_not_matches() -> None:
     assert "Answers with items" in described
     assert "no matches field" in described
     assert "operand" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _search_immediate")
     chunk = worker[start : worker.index("def _name_set", start)]
     assert "payload = _page_items(matches, offset, limit)" in chunk
@@ -660,14 +519,7 @@ def test_static_name_set_description_names_previous_name() -> None:
     assert "Answers with address" in described
     assert "previous_name" in described
     assert "no renamed field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _name_set")
     chunk = worker[start : worker.index("def _comment_set", start)]
     assert '"previous_name": before' in chunk
@@ -686,14 +538,7 @@ def test_static_comment_set_description_names_previous_comment() -> None:
     assert "Answers with address" in described
     assert "previous_comment" in described
     assert "no text field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _comment_set")
     chunk = worker[start : worker.index("def _type_apply", start)]
     assert '"previous_comment": before' in chunk
@@ -712,14 +557,7 @@ def test_static_type_apply_description_names_previous_type() -> None:
     assert "Answers with address" in described
     assert "previous_type" in described
     assert "no applied field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _type_apply")
     chunk = worker[start : worker.index("def _function_create", start)]
     assert '"previous_type": before' in chunk
@@ -740,14 +578,7 @@ def test_static_function_create_description_names_created() -> None:
     assert "created" in described
     assert "already existed" in described
     assert "no function field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _function_create")
     chunk = worker[start : worker.index("def _function_delete", start)]
     assert '"created": False' in chunk
@@ -767,14 +598,7 @@ def test_static_function_delete_description_names_deleted() -> None:
     assert "Answers with address" in described
     assert "deleted" in described
     assert "no function field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _function_delete")
     chunk = worker[start : worker.index("def _bytes_patch", start)]
     assert '"deleted": True' in chunk
@@ -797,14 +621,7 @@ def test_static_bytes_patch_description_names_before_hex() -> None:
     assert "patch_artifact" in described
     assert "no bytes field" in described
     assert "no hex field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _bytes_patch")
     chunk = worker[start : worker.index("_BATCH_MAX_ITEMS", start)]
     returned = chunk.split("return")[-1]
@@ -842,14 +659,7 @@ def test_static_batch_description_names_results() -> None:
     assert "max_items" in described
     assert "no commands field" in described
     assert "no items field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _batch")
     chunk = worker[start : worker.index("def _dispatch", start)]
     returned = chunk.split("return")[-1]
@@ -874,14 +684,7 @@ def test_static_metadata_description_names_image_base() -> None:
     assert "image_base" in described
     assert "function_count" in described
     assert "no metadata field" in described
-    worker = (
-        Path(__file__).resolve().parents[2]
-        / "src"
-        / "headless_re_mcp"
-        / "backends"
-        / "ida"
-        / "worker.py"
-    ).read_text(encoding="utf-8")
+    worker = _worker_source()
     start = worker.index("def _metadata")
     chunk = worker[start : worker.index("def _segments", start)]
     returned = chunk.split("return")[-1]
