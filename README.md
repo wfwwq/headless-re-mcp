@@ -1,6 +1,6 @@
 # Headless RE-MCP
 
-Windows 与 Linux x86_64 上的无分析器窗口逆向 MCP（v0.2.1）。跨平台核心包含 MCP/Web 服务、会话管理、纯 Python 检测与 Android/Web/Ghidra/radare2 等可移植后端；授权 IDA `idalib` 可按宿主平台选配，Windows 另提供 x64dbg `headless.exe` 动态调试和 Win32 UI 能力。265 个受限语义工具供 Cursor 等 MCP 客户端调用；不开放任意调试器命令、不开放任意 JS 求值、不开放 `adb shell` 透传。
+Windows 与 Linux x86_64 上的无分析器窗口逆向 MCP（v0.3.0）。跨平台核心包含 MCP/Web 服务、会话管理、纯 Python 检测与 Android/Web/Ghidra/radare2 等可移植后端；授权 IDA `idalib` 可按宿主平台选配，Windows 另提供 x64dbg `headless.exe` 动态调试和 Win32 UI 能力。265 个受限语义工具供 Cursor 等 MCP 客户端调用；不开放任意调试器命令、不开放任意 JS 求值、不开放 `adb shell` 透传。
 
 变更记录见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -218,6 +218,17 @@ agent 路由与 OpenAI 桥接拿到的是同一套策略；Web 那条直接调�
 工具在工作线程上执行，长调用（启动被调试程序、反编译）不会阻塞 MCP 事件循环，
 同一连接上的其它请求仍能得到响应。单个后端内部仍按会话串行——调试器本身是有状态的。
 
+## 界面
+
+本机 Web 控制台：左侧是对话与会话，中间是 Agent 对话，右侧检查器显示页面预览、工具事件和产物。截图来自 Linux 上的 Web 工作方向；PE 的动态调试面板需要 Windows + IDA/x64dbg。
+
+![工作台：左侧对话和会话列表，中间 Agent 对话，右侧检查器的网页预览与请求列表](docs/screenshots/01-workbench.png)
+
+![会话详情：检查器「事件」标签页，展开后可看到工具调用的参数和返回](docs/screenshots/02-session.png)
+
+![Agent 对话：结构化的分析结论与本轮运行指标](docs/screenshots/03-agent.png)
+
+
 ## 仓库结构
 
 ```text
@@ -390,6 +401,8 @@ powershell -File .\fixtures\native\build.ps1 -Architecture all
 该机器**未**配置 IDA，所以 idalib 相关路径这一轮没有被执行）：
 
 - 单元测试 1532 passed / 4 skipped（IDA UPX 夹具 1；Windows 上 3 个 shebang 探针超时测，Linux CI 会跑）
+  这一行描述的是 2026-08 那轮 Windows 实测；2026-11-30 在 Linux x86_64 上复跑 main 为
+  **6043 passed / 54 skipped**，54 个 skip 全部是 Windows 专有或未安装的可选后端。
 - 集成 Gate 78 passed / 9 skipped（含 x86 与 x64 双架构、UI 自动化、r2/frida/windbg 可选后端、
   隐藏桌面隔离、连接掉线自愈、crackme 端到端、浏览器 CDP、抓包起停与端口释放、浏览器生命周期、
   浏览器跨线程驱动、关闭会话同时回收浏览器与抓包端口、长跑页面不按次泄漏句柄）
