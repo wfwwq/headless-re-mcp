@@ -240,7 +240,9 @@ class WorkflowAnalysisMixin:
         try:
             runtime = self._runtime(session_id, BackendKind.X64DBG)
             runtime.navigation_cancel.set()
-        except Exception:
+        except (KeyError, RuntimeError):
+            # The pre-signal is best effort: a session without a live x64dbg
+            # runtime still reaches the structured failure from action() below.
             pass
 
         def action(runtime: _BackendRuntime) -> JsonObject:

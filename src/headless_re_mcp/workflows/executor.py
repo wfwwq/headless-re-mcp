@@ -125,6 +125,8 @@ def execute_workflow_transition(
                 effect_count += 1
     except WorkflowExecutionError:
         raise
+    except KeyboardInterrupt:
+        raise
     except BaseException as exc:
         execution = WorkflowExecution(
             state=state,
@@ -157,6 +159,8 @@ def _reconcile(
         try:
             port.apply_breakpoint(operation, timeout=_remaining(deadline))
             state = acknowledge_workflow_breakpoint_operation(state, operation)
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:
             execution = WorkflowExecution(
                 state=state,

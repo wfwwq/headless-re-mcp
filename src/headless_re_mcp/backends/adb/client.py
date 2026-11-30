@@ -272,7 +272,7 @@ def _apk_package_name(path: Path) -> str | None:
         match = re.search(r'package="([^"]+)"', text)
         if match and _PACKAGE_RE.match(match.group(1)):
             return match.group(1)
-    except Exception:  # noqa: BLE001
+    except UnicodeDecodeError:
         pass
     decoded = data.decode("utf-16-le", errors="ignore")
     window = decoded

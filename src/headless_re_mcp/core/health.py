@@ -186,6 +186,8 @@ class BackendHealthMonitor:
             if self._reconnect_is_due(key):
                 try:
                     reconnect()
+                except KeyboardInterrupt:
+                    raise
                 except BaseException as exc:  # noqa: BLE001 - recorded, not raised
                     failures += 1
                     last_error = f"{type(exc).__name__}: {exc}"

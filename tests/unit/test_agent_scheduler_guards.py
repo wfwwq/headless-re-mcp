@@ -403,3 +403,26 @@ def test_run_spent_its_budget_is_false_for_a_missing_run(tmp_path: Path) -> None
     store = AgentStore(tmp_path / "spent.db")
     sched = MissionScheduler(store, _noop_start)
     assert sched._run_spent_its_budget("no-such-run") is False
+
+
+@pytest.mark.asyncio
+async def test_loop_does_not_swallow_a_keyboard_interrupt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A loop that must survive mission failures must not survive Ctrl-C.
+
+    The per-tick catch records and continues so one broken mission cannot stop
+    an unattended scheduler. KeyboardInterrupt is the operator, not a mission,
+    and must leave the loop so the process can stop.
+    """
+    store = AgentStore(tmp_path / "interrupt.db")
+    sched = MissionScheduler(store, _noop_start, interval_s=0.01)
+    sched._stop = asyncio.Event()
+
+    async def interrupted(self: MissionScheduler) -> bool:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(MissionScheduler, "tick", interrupted)
+
+    with pytest.raises(KeyboardInterrupt):
+        await sched._loop()

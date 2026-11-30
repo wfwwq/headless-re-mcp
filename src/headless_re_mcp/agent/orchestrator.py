@@ -346,6 +346,8 @@ class AgentOrchestrator:
         except asyncio.CancelledError:
             await self._finish_cancel(run_id)
             raise
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:  # keep provider defects from terminating the server
             incident = record_exception(exc, context=f"agent-run:{run_id}")
             await self._finish_failure(

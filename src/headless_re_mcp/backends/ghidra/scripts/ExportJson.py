@@ -14,7 +14,7 @@ limit = 256
 try:
     if len(ARGS) > 2:
         limit = max(1, min(int(ARGS[2]), 1024))
-except Exception:
+except (TypeError, ValueError):
     limit = 256
 
 address_arg = ARGS[3] if len(ARGS) > 3 else None

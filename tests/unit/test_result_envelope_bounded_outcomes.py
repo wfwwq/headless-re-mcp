@@ -223,3 +223,16 @@ def test_every_branch_keeps_the_callers_details_and_a_stable_code(
         # Only the catch-all files an incident; a structured or control-signal
         # failure must never imply a server defect.
         assert "incident_id" not in result.error.details
+
+
+def test_keyboard_interrupt_is_not_captured_as_a_tool_result() -> None:
+    """Ctrl-C must stop the process, not become an ``internal_error``.
+
+    Every service method ends in ``except BaseException: return _failure(exc)``
+    so that a backend defect cannot end the MCP server. KeyboardInterrupt is
+    the operator asking the process to stop, not a backend fault; converting it
+    into a result is the one outcome that leaves an unattended start with no
+    working way to stop it.
+    """
+    with pytest.raises(KeyboardInterrupt):
+        _failure(KeyboardInterrupt())

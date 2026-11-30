@@ -30,6 +30,12 @@ def _success(data: JsonObject, **meta: object) -> Result[JsonObject]:
 
 
 def _failure(exc: BaseException, **details: object) -> Result[JsonObject]:
+    if isinstance(exc, KeyboardInterrupt):
+        # Ctrl-C is the operator ending the process, not a tool fault. Every
+        # service method funnels its ``except BaseException`` through here so a
+        # backend defect cannot end the server; letting the interrupt through
+        # is what keeps that contract from also swallowing the shutdown.
+        raise exc
     if isinstance(exc, BoundedCancelled):
         # A caller cancel is a control signal, not a fault. Endpoints that run a
         # bounded tool under a cancel scope re-raise this to their own handler

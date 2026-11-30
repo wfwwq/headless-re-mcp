@@ -48,7 +48,12 @@ _CALL_TIMEOUT = 60.0
 # Ceiling for a caller-supplied navigation timeout, matching the web.open /
 # web.navigate tool schema (``0 < timeout <= 120``). See ``_bound_nav_timeout``.
 _MAX_NAV_TIMEOUT_S = 120.0
-_OPENING = object()
+
+
+class _Opening:
+    """Reservation held in ``_sessions`` while one browser launch is in flight."""
+
+    __slots__ = ()
 
 
 class WebError(RuntimeError):
@@ -320,7 +325,7 @@ class WebBackend:
     """Manages one browser per session id (process-lifetime state)."""
 
     def __init__(self) -> None:
-        self._sessions: dict[str, _WebSession] = {}
+        self._sessions: dict[str, _WebSession | _Opening] = {}
         self._lock = threading.RLock()
         self._available: bool | None = None
 
@@ -341,7 +346,7 @@ class WebBackend:
             handle = self._sessions.get(session_id)
         if handle is None:
             return {"open": False}
-        if type(handle) is object:
+        if isinstance(handle, _Opening):
             return {"open": False, "opening": True}
         if not isinstance(handle, _WebSession):
             return {"open": False}
@@ -379,11 +384,11 @@ class WebBackend:
         with self._lock:
             if session_id in self._sessions:
                 raise WebError("invalid_state", "web session already open", session_id=session_id)
-            # Per-open token, not the shared _OPENING sentinel: close() pops
+            # Per-open token, not a shared sentinel: close() pops
             # the reservation, and a second open() must not look like the
             # first launch still owns the slot.
-            opening = object()
-            self._sessions[session_id] = opening  # type: ignore[assignment]
+            opening = _Opening()
+            self._sessions[session_id] = opening
 
         from playwright.sync_api import sync_playwright
 
@@ -565,9 +570,9 @@ class WebBackend:
             handle = self._sessions.pop(session_id, None)
         if handle is None:
             return {"closed": False, "note": "no web session was open"}
-        # Opening reservations are bare object() tokens. Anything else is a
-        # live handle (or a test double) and must be torn down.
-        if type(handle) is object:
+        # Opening reservations are _Opening tokens. Anything else is a live
+        # handle (or a test double) and must be torn down.
+        if isinstance(handle, _Opening):
             return {"closed": True, "note": "open was aborted"}
         runner = handle.runner
         if runner is None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from functools import wraps
-from typing import Any
+from typing import Any, cast
 
 import anyio
 import anyio.to_thread
@@ -178,4 +178,4 @@ def install_cursor_underscore_aliases(server: FastMCP[None]) -> None:
                 tool = original_get(dotted)
         return tool
 
-    manager.get_tool = get_tool  # type: ignore[method-assign]
+    cast(Any, manager).get_tool = get_tool

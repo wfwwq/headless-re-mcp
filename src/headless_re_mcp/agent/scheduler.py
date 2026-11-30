@@ -110,6 +110,8 @@ class MissionScheduler:
             # failure an unattended deployment cannot notice on its own.
             try:
                 progressed = await self.tick()
+            except KeyboardInterrupt:
+                raise
             except BaseException as exc:  # noqa: BLE001 - recorded, never fatal
                 record_exception(exc, context="mission-scheduler")
                 progressed = False
@@ -145,6 +147,8 @@ class MissionScheduler:
         # even if that ever stops being true.
         try:
             await asyncio.to_thread(watchdog.sweep)
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:  # noqa: BLE001 - recorded, never fatal
             record_exception(exc, context="watchdog-sweep")
 
@@ -167,6 +171,8 @@ class MissionScheduler:
             return False
         try:
             await self._advance(mission)
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:  # noqa: BLE001 - one mission cannot kill the loop
             incident = record_exception(exc, context=f"mission:{mission.id}")
             self.store.set_mission_status(

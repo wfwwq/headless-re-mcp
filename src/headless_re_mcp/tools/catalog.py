@@ -527,6 +527,8 @@ class CommandCatalog:
 
         try:
             return spec.handler(**arguments)
+        except KeyboardInterrupt:
+            raise
         except BaseException as exc:  # noqa: BLE001 - Agent transport must stay alive
             return exception_envelope(exc, context=f"agent-tool:{name}")
 

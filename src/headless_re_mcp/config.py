@@ -655,14 +655,16 @@ def _as_int(raw: str | None, default: object, *, fallback: int = 0) -> int:
     return fallback
 
 
-def _as_float(raw: str | None, default: object, *, fallback: float = 0.0) -> float:
+def _as_float(
+    raw: str | None, default: str | float | int | None, *, fallback: float = 0.0
+) -> float:
     # An unreadable value must not stop the server from starting, so fall back
     # rather than raising out of configuration loading. The fallback is explicit
     # because silently returning 0 turned a typo into a disabled feature.
     for candidate in (raw, default):
         try:
             if candidate is not None:
-                return max(0.0, float(candidate))  # type: ignore[arg-type]
+                return max(0.0, float(candidate))
         except (TypeError, ValueError):
             continue
     return fallback
