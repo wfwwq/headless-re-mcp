@@ -26,10 +26,12 @@ from headless_re_mcp.core.models import BackendKind, Result, RpcError, SessionSt
 from headless_re_mcp.core.results import _failure, _success
 from headless_re_mcp.core.service_detect import _detection_timeout
 from headless_re_mcp.core.service_ext import _register_capture
+from headless_re_mcp.core.service_unpack_oep import UnpackOepMixin
+from headless_re_mcp.core.service_unpack_session import UnpackSessionMixin
+from headless_re_mcp.core.service_unpack_verify import UnpackVerifyAdaptersMixin
 from headless_re_mcp.core.session import InvalidStateTransition, file_sha256
 from headless_re_mcp.core.windows import list_process_windows
 from headless_re_mcp.detection import PeFormatError, ScanMode, scan_pe
-from headless_re_mcp.detection.die import DieScanError
 from headless_re_mcp.unpack.iat_rank import (
     analyze_import_entries,
     gate_iat_rebuild,
@@ -48,11 +50,6 @@ from headless_re_mcp.unpack.pe_rebuild import (
     remap_dump_to_file,
     write_rebuilt_pe,
 )
-from headless_re_mcp.unpack.phase_bridge import (
-    note_dump_success,
-    note_imports_rebuilt,
-    note_verified,
-)
 from headless_re_mcp.unpack.plan import build_unpack_plan
 from headless_re_mcp.unpack.recommend import pe_suggests_vm_protector, recommend_unpack_route
 from headless_re_mcp.unpack.session import (
@@ -66,9 +63,7 @@ from headless_re_mcp.unpack.session import (
     create_unpack_session,
     ensure_unpack_active,
     fail_unpack_session,
-    persist_state_snapshot,
     transition,
-    write_timeline_jsonl,
 )
 from headless_re_mcp.unpack.stage_labels import (
     STAGE_DUMPED,
@@ -149,7 +144,7 @@ def _read_dump_for_rebuild(
     return payload, None
 
 
-class UnpackMixin:
+class UnpackMixin(UnpackSessionMixin, UnpackOepMixin, UnpackVerifyAdaptersMixin):
     """Routing, staged unpack sessions, dumping, IAT repair and verification."""
 
     settings: Settings
@@ -949,64 +944,23 @@ class UnpackMixin:
                 "unfixed": [],
             }
             if use_die and self.settings.diec is not None:
-                try:
-                    die_result = self._die_scanner(
-                        self.settings.diec,
-                        target,
-                        mode=ScanMode.NORMAL,
-                        timeout=bounded_timeout,
-                    )
-                    payload["die"] = {
-                        "status": "completed",
-                        "version": die_result.source.version,
-                        "finding_count": len(die_result.findings),
-                        "findings": [
-                            {
-                                "category": finding.category.value
-                                if hasattr(finding.category, "value")
-                                else str(finding.category),
-                                "name": finding.name,
-                                "summary": finding.summary,
-                            }
-                            for finding in die_result.findings[:32]
-                        ],
-                    }
-                except DieScanError as exc:
-                    payload["die"] = {"status": "failed", "error": str(exc)}
-                    payload["unfixed"].append(f"DIE rescan failed: {exc}")
+                payload["die"], die_unfixed = self._die_rescan(
+                    self.settings.diec,
+                    target,
+                    timeout=bounded_timeout,
+                )
+                payload["unfixed"].extend(die_unfixed)
             elif use_die:
                 payload["die"] = {"status": "unavailable"}
                 payload["unfixed"].append("DIE not configured")
 
             ida_compare: JsonObject | None = None
             if open_ida:
-                child = self.create_session(str(target))
-                if child.ok and child.data is not None:
-                    child_id = str(child.data["session"]["id"])
-                    opened = self.open_static(child_id)
-                    ida_compare = {
-                        "session_id": child_id,
-                        "static_open_ok": opened.ok,
-                    }
-                    if baseline_session_id:
-                        try:
-                            base_funcs = self.static_functions(baseline_session_id)
-                            new_funcs = self.static_functions(child_id) if opened.ok else None
-                            ida_compare["baseline_functions"] = (
-                                base_funcs.data if base_funcs.ok else None
-                            )
-                            ida_compare["rebuilt_functions"] = (
-                                new_funcs.data if new_funcs and new_funcs.ok else None
-                            )
-                        except Exception as exc:  # noqa: BLE001 - compare is best-effort
-                            ida_compare["compare_error"] = str(exc)
-                            payload["unfixed"].append("IDA function compare incomplete")
-                else:
-                    ida_compare = {
-                        "static_open_ok": False,
-                        "error": child.error.model_dump() if child.error else None,
-                    }
-                    payload["unfixed"].append("IDA reopen failed")
+                ida_compare, ida_unfixed = self._ida_reopen_and_compare(
+                    target,
+                    baseline_session_id=baseline_session_id,
+                )
+                payload["unfixed"].extend(ida_unfixed)
             payload["ida"] = ida_compare
             ida_ok = bool(
                 open_ida and isinstance(ida_compare, dict) and ida_compare.get("static_open_ok")
@@ -1940,110 +1894,6 @@ class UnpackMixin:
             )
         except BaseException as exc:
             return _failure(exc, session_id=session_id, backend="unpack")
-    def _bounded_runtime_probe(
-        self,
-        state: UnpackSessionState,
-        session_id: str,
-        *,
-        route: str,
-    ) -> tuple[UnpackSessionState, JsonObject]:
-        """Best-effort bounded probe for native/VM routes without claiming unpack success.
-
-        If a dynamic backend is already open: list modules, remember a module base,
-        and optionally score OEP candidates from live observations. Never dumps or
-        confirms OEP automatically.
-        """
-        from dataclasses import replace as _replace
-
-        probe: JsonObject = {
-            "route": route,
-            "dynamic_open": False,
-            "module_base": None,
-            "oep_scored": False,
-            "candidate_count": 0,
-            "claims_universal_unpack": False,
-            "note": (
-                "bounded probe only; caller must confirm_oep then dump/rebuild; "
-                "does not open a new debugger session"
-            ),
-        }
-        dynamic_open = self._runtime_owner.get(session_id, BackendKind.X64DBG) is not None
-        probe["dynamic_open"] = dynamic_open
-        if not dynamic_open:
-            state = append_timeline(
-                state,
-                event="bounded_probe_skipped",
-                message="dynamic backend not open; open_dynamic+pause before score_oep/dump",
-                details={"route": route},
-            )
-            return state, probe
-
-        modules = self.dynamic_modules(session_id)
-        if not modules.ok or modules.data is None:
-            state = append_timeline(
-                state,
-                event="bounded_probe_modules_failed",
-                message="modules.list failed during bounded probe",
-                details={
-                    "error": modules.error.model_dump() if modules.error else None,
-                },
-            )
-            probe["modules_error"] = modules.error.model_dump() if modules.error else None
-            return state, probe
-
-        module_list = modules.data.get("modules")
-        if not isinstance(module_list, list) or not module_list:
-            state = append_timeline(
-                state,
-                event="bounded_probe_no_modules",
-                message="no modules returned for bounded probe",
-            )
-            return state, probe
-
-        first = module_list[0]
-        if not isinstance(first, dict):
-            return state, probe
-        base = first.get("base")
-        size = first.get("size")
-        if type(base) is not int or base <= 0:
-            return state, probe
-        probe["module_base"] = base
-        probe["module_size"] = size if type(size) is int else None
-        probe["module_name"] = first.get("name")
-        state = _replace(state, module_base=base)
-        state = append_timeline(
-            state,
-            event="bounded_probe_modules_listed",
-            message="recorded candidate module base for later dump/OEP scoring",
-            details={"module_base": base, "module_name": first.get("name")},
-        )
-
-        # Optional OEP score when paused; failures stay observable.
-        if type(size) is int and size > 0:
-            scored = self.unpack_score_oep(
-                session_id,
-                module_base=base,
-                module_size=size,
-                observations=None,
-            )
-            if scored.ok and scored.data is not None:
-                probe["oep_scored"] = True
-                probe["candidate_count"] = int(scored.data.get("candidate_count") or 0)
-                refreshed = self._unpack_owner.get(session_id)
-                if refreshed is not None:
-                    state = refreshed
-            else:
-                probe["oep_score_error"] = scored.error.model_dump() if scored.error else None
-                state = append_timeline(
-                    state,
-                    event="bounded_probe_oep_score_deferred",
-                    message=(
-                        "OEP auto-score unavailable (likely not paused); "
-                        "caller may retry unpack.score_oep after pause"
-                    ),
-                    details=probe.get("oep_score_error"),
-                )
-        return state, probe
     def _run_upx_orchestration(
         self,
         state: UnpackSessionState,
@@ -2119,138 +1969,3 @@ class UnpackMixin:
                 details={"reanalyze": reanalyze},
             )
         return state
-    def _unpack_session_dir(self, session_id: str) -> Path:
-        if not session_id or Path(session_id).name != session_id:
-            raise ValueError("invalid session id for unpack artifact path")
-        return (
-            self.settings.artifact_root.expanduser().resolve() / "unpack" / session_id / "session"
-        )
-    def _store_unpack_session(self, state: UnpackSessionState) -> None:
-        self._unpack_owner.put(state.session_id, state)
-
-        def write(directory: Path) -> None:
-            write_timeline_jsonl(state, directory / "timeline.jsonl")
-            persist_state_snapshot(state, directory / "state.json")
-
-        self.repository.persist_unpack_state(
-            state.session_id,
-            write=write,
-        )
-    def _guard_unpack_active(
-        self,
-        session_id: str,
-        *,
-        stage: str,
-    ) -> Result[JsonObject] | None:
-        """Block new unpack work when session is timed out / cancelled / terminal.
-
-        Returns an error ``Result`` to propagate, or ``None`` when work may proceed
-        (including when no unpack session exists yet).
-        """
-        state = self._unpack_owner.get(session_id)
-        if state is None:
-            return None
-        checked, code = ensure_unpack_active(state, stage=stage)
-        if checked is not state:
-            self._store_unpack_session(checked)
-            state = checked
-        elif code is not None and state.phase in {
-            UnpackPhase.FAILED,
-            UnpackPhase.CANCELLED,
-            UnpackPhase.REANALYZED,
-        }:
-            # Already terminal; refresh store is a no-op but keeps API uniform.
-            self._store_unpack_session(state)
-        if code is None:
-            return None
-        message = (
-            state.failure.message
-            if state.failure is not None and code == "unpack_timeout"
-            else f"unpack session cannot continue ({state.phase.value}) at {stage}"
-        )
-        details: JsonObject = {"phase": state.phase.value, "stage": stage}
-        if state.failure is not None:
-            details["failure"] = state.failure.to_dict()
-        return Result[JsonObject](
-            ok=False,
-            error=RpcError(code=code, message=message, details=details),
-            meta={"unpack": state.to_dict()},
-        )
-    def _advance_unpack_after_dump(
-        self,
-        session_id: str,
-        *,
-        path: str,
-        sha256: str,
-    ) -> None:
-        """Advance session to dumped when a dump artifact is produced."""
-        state = self._unpack_owner.get(session_id)
-        if state is None:
-            return
-        try:
-            state = check_timeout(state)
-            if state.phase == UnpackPhase.FAILED:
-                self._store_unpack_session(state)
-                return
-            state = note_dump_success(
-                state,
-                output_path=path,
-                sha256=sha256,
-                module_base=state.module_base,
-            )
-            self._store_unpack_session(state)
-        except UnpackSessionError:
-            return
-    def _advance_unpack_after_imports_rebuilt(
-        self,
-        session_id: str,
-        *,
-        path: str,
-        sha256: str,
-        kind: str,
-    ) -> None:
-        """Advance session to imports_rebuilt after IAT/PE rebuild."""
-        state = self._unpack_owner.get(session_id)
-        if state is None:
-            return
-        try:
-            state = check_timeout(state)
-            if state.phase == UnpackPhase.FAILED:
-                self._store_unpack_session(state)
-                return
-            state = note_imports_rebuilt(
-                state,
-                output_path=path,
-                sha256=sha256,
-                kind=kind,
-            )
-            self._store_unpack_session(state)
-        except UnpackSessionError:
-            return
-    def _advance_unpack_after_verify(
-        self,
-        session_id: str,
-        *,
-        path: str,
-        sha256: str,
-        open_ida: bool,
-        ida_ok: bool,
-    ) -> None:
-        """Advance session to verified / reanalyzed after unpack.verify."""
-        state = self._unpack_owner.get(session_id)
-        if state is None:
-            return
-        try:
-            state = check_timeout(state)
-            if state.phase == UnpackPhase.FAILED:
-                self._store_unpack_session(state)
-                return
-            state = note_verified(
-                state,
-                path=path,
-                sha256=sha256,
-                reanalyzed=bool(open_ida and ida_ok),
-            )
-            self._store_unpack_session(state)
-        except UnpackSessionError:
-            return
