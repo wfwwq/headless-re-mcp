@@ -44,6 +44,17 @@ def test_agent_rest_spa_and_provider_secret_boundary(tmp_path: Path, monkeypatch
         )
         assert cleared.status_code == 200
         assert cleared.json()["thread"]["session_id"] is None
+        renamed = client.patch(
+            f"/api/agent/threads/{thread_id}",
+            headers=headers,
+            json={"title": "  renamed thread  "},
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["thread"]["title"] == "renamed thread"
+        blank = client.patch(f"/api/agent/threads/{thread_id}", headers=headers, json={"title": "   "})
+        assert blank.status_code == 400
+        missing = client.patch("/api/agent/threads/missing", headers=headers, json={"title": "x"})
+        assert missing.status_code == 404
         message = client.post(
             f"/api/agent/threads/{thread_id}/messages",
             headers=headers,

@@ -356,6 +356,20 @@ class AgentStore:
             raise KeyError(thread_id)
         return bound
 
+    def rename_thread(self, thread_id: str, title: str) -> AgentThread:
+        cleaned = (title or "").strip()[:200]
+        if not cleaned:
+            raise ValueError("thread title is empty")
+        now = utc_now()
+        with self.transaction() as con:
+            if con.execute("SELECT 1 FROM threads WHERE id=?", (thread_id,)).fetchone() is None:
+                raise KeyError(thread_id)
+            con.execute("UPDATE threads SET title=?, updated_at=? WHERE id=?", (cleaned, now, thread_id))
+        renamed = self.get_thread(thread_id)
+        if renamed is None:
+            raise KeyError(thread_id)
+        return renamed
+
     def delete_thread(self, thread_id: str) -> None:
         with self.transaction() as con:
             deleted = con.execute("DELETE FROM threads WHERE id=?", (thread_id,)).rowcount

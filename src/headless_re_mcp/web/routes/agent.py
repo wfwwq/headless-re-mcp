@@ -161,6 +161,17 @@ def register_agent_routes(
     @app.patch("/api/agent/threads/{thread_id}")
     def bind_thread(thread_id: str, body: JsonObject, authorization: str | None = Header(default=None)) -> JSONResponse:
         authorize(authorization)
+        if "title" in body:
+            title = body.get("title")
+            if not isinstance(title, str):
+                raise HTTPException(status_code=400, detail="invalid_title")
+            try:
+                renamed = store.rename_thread(thread_id, title)
+            except KeyError as exc:
+                raise HTTPException(status_code=404, detail="thread_not_found") from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return JSONResponse({"ok": True, "thread": renamed.dump()})
         if "session_id" not in body:
             raise HTTPException(status_code=400, detail="session_id_required")
         session_id = body.get("session_id")
