@@ -13,10 +13,11 @@ permissions:
   contents: read
 
 jobs:
-  # Time budget, measured on a 4-vCPU Linux box with --cov (Windows estimated 2-4x):
-  # quality-static <=4m (job 20m); quality-tests -n 4 = 1m43s, so <=7m on 3.12 and
-  # <=10m on 3.11 (step 22m, job 30m); linux-quality serial = 6m31s (step 20m, job
-  # 30m); webui ~6m (job 20m). Every step timeout sits under its job ceiling so an
+  # Time budget. Linux, measured on 4 vCPU with --cov: -n 4 gate 2m26s, serial
+  # 6m31s (step 20m, job 30m). Windows, measured on the 2026-11-30 run: 3.11
+  # -n 4 with --cov 10m38s; 3.12 with --cov hit the 22m step ceiling, which is
+  # why the Windows legs no longer instrument coverage. static <=2m (job 20m);
+  # webui ~1m (job 20m). Every step timeout sits under its job ceiling so an
   # overrun fails with its own log instead of being erased by the ceiling.
   quality-static:
     runs-on: windows-latest
@@ -108,18 +109,18 @@ jobs:
         # -n 4 matches the 4-vCPU hosted runner, and --dist loadfile keeps every
         # module on a single worker so module-level state and fixtures stay
         # intact. -m "not slow" reserves the slow lane for the nightly run.
+        #
+        # No --cov here on purpose. Coverage is measured on Linux, where the
+        # whole suite takes 2.5 minutes with instrumentation; on Windows the
+        # same instrumentation roughly trebles the run, and the first 3.12 leg
+        # with it spent 22 minutes and had two xdist workers die mid-test. The
+        # Windows legs exist to prove platform behaviour, not to re-measure a
+        # number Linux already enforces (fail_under = 71).
+        #
         # The step timeout sits below the job ceiling so a stuck test fails here
         # with its context rather than tripping the job deadline.
         timeout-minutes: 22
-        run: python -m pytest tests/unit -q -rs -n 4 --dist loadfile -m "not slow" --tb=short --timeout=120 --cov --cov-report=term --cov-report=xml
-
-      - name: Upload coverage
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-${{ matrix.python-version }}
-          path: coverage.xml
-          if-no-files-found: warn
+        run: python -m pytest tests/unit -q -rs -n 4 --dist loadfile -m "not slow" --tb=short --timeout=120
 
   linux-quality:
     runs-on: ubuntu-latest
