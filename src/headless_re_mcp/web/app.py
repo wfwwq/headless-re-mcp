@@ -17,8 +17,14 @@ from headless_re_mcp.telemetry import configure_telemetry_logging
 from headless_re_mcp.web.auth import ensure_web_token
 from headless_re_mcp.web.body_limit import RequestBodyLimitMiddleware
 from headless_re_mcp.web.routes.agent import register_agent_routes
-from headless_re_mcp.web.routes.legacy import register_legacy_routes
+from headless_re_mcp.web.routes.artifacts import register_artifact_routes
+from headless_re_mcp.web.routes.console import register_console_routes
+from headless_re_mcp.web.routes.guards import register_guard_middleware
+from headless_re_mcp.web.routes.meta import register_meta_routes
+from headless_re_mcp.web.routes.sessions import register_session_routes
 from headless_re_mcp.web.routes.spa import register_spa_fallback
+from headless_re_mcp.web.routes.tools import register_tool_routes
+from headless_re_mcp.web.routes.workflows import register_workflow_routes
 
 
 def create_app(
@@ -51,7 +57,13 @@ def create_app(
     app.state.token = token
     app.state.settings = cfg
     app.state.bootstrap_sessions = set()
-    register_legacy_routes(app, service, token=token, settings=cfg)
+    register_guard_middleware(app, token=token)
+    register_console_routes(app, service, token=token)
+    register_meta_routes(app, service, token=token)
+    register_session_routes(app, service, token=token)
+    register_workflow_routes(app, service, token=token)
+    register_artifact_routes(app, service, token=token)
+    register_tool_routes(app, service, token=token)
     register_agent_routes(app, service, token=token, settings=cfg)
     register_spa_fallback(app, token=token)
     return app

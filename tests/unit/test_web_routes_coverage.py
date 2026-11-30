@@ -1,4 +1,4 @@
-"""Authenticated passthroughs and guard branches of the legacy web routes.
+"""Authenticated passthroughs and guard branches of the web routes.
 
 test_web_console.py covers auth, loopback, the file-serving path guards and a
 few endpoints end to end. This file drives the many thin session sub-routes on
