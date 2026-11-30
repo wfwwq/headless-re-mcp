@@ -174,7 +174,7 @@ def test_the_spa_fallback_serves_deep_links_but_never_api_paths(tmp_path: Path) 
 
 
 def test_percent_encoded_token_equals_still_opens_the_console(tmp_path: Path) -> None:
-    from headless_re_mcp.web.routes.legacy import repair_encoded_token_query
+    from headless_re_mcp.web.routes.guards import repair_encoded_token_query
 
     settings = _settings(tmp_path)
     service = AnalysisService(settings)
@@ -213,7 +213,7 @@ def test_repair_encoded_token_query_covers_position_case_and_passthrough(
     Cover the shapes that actually occur -- no marker (untouched), the marker
     mid-query, a trailing parameter that must survive, and upper/lower case.
     """
-    from headless_re_mcp.web.routes.legacy import repair_encoded_token_query
+    from headless_re_mcp.web.routes.guards import repair_encoded_token_query
 
     assert repair_encoded_token_query(query) == expected
 
@@ -847,7 +847,7 @@ def test_web_pick_file_returns_a_local_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from headless_re_mcp.core import windows as winmod
-    from headless_re_mcp.web.routes import legacy as legacy_mod
+    from headless_re_mcp.web.routes import sessions as session_routes
 
     chosen = str(tmp_path / "sample.exe")
     monkeypatch.setattr(winmod, "pick_open_file_status", lambda **_kwargs: {
@@ -860,7 +860,7 @@ def test_web_pick_file_returns_a_local_path(
     # The route gates on is_windows_host(), not os.name, so a per-module patch
     # is enough to exercise the Windows path without mutating the process-wide
     # os module (which would make pathlib construct WindowsPath on Linux).
-    monkeypatch.setattr(legacy_mod, "is_windows_host", lambda: True)
+    monkeypatch.setattr(session_routes, "is_windows_host", lambda: True)
     monkeypatch.setenv(
         "HEADLESS_RE_PROVIDER_CONFIG", str(tmp_path / "providers.json")
     )

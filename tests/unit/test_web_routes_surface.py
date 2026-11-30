@@ -1,4 +1,4 @@
-"""Exercise the legacy /api surface: delegation routes, guards, and capture edges."""
+"""Exercise the web /api surface: delegation routes, guards, and capture edges."""
 
 from __future__ import annotations
 
@@ -11,12 +11,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 import headless_re_mcp.config_generate as config_generate
-import headless_re_mcp.web.routes.legacy as legacy
 from headless_re_mcp.config import Settings
 from headless_re_mcp.core.results import _success
 from headless_re_mcp.core.service import AnalysisService
 from headless_re_mcp.web.app import create_app
 from headless_re_mcp.web.commands import WebCommandAdapter
+from headless_re_mcp.web.routes import console as console_routes
+from headless_re_mcp.web.routes import meta as meta_routes
+from headless_re_mcp.web.routes import sessions as session_routes
 
 TOKEN = "test-token-value-0123456789abcdef"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
@@ -224,8 +226,8 @@ def test_bootstrap_sessions_are_capped_at_32(
 def test_the_asset_mount_is_skipped_when_no_static_dir_exists(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(legacy, "_SPA_DIR", tmp_path / "no-spa")
-    monkeypatch.setattr(legacy, "_STATIC_DIR", tmp_path / "no-static")
+    monkeypatch.setattr(console_routes, "_SPA_DIR", tmp_path / "no-spa")
+    monkeypatch.setattr(console_routes, "_STATIC_DIR", tmp_path / "no-static")
 
     service = AnalysisService(_settings(tmp_path))
     app = create_app(service, token=TOKEN, settings=service.settings)
@@ -301,7 +303,7 @@ def test_a_failed_ida_configure_does_not_mutate_live_settings(
 ) -> None:
     client, service = console
     monkeypatch.setattr(
-        legacy, "configure_ida", lambda **kw: {"ok": False, "error": "not an IDA home"}
+        meta_routes, "configure_ida", lambda **kw: {"ok": False, "error": "not an IDA home"}
     )
 
     body = {"confirm": True, "ida_home": "/nowhere/ida"}
@@ -326,7 +328,7 @@ def test_a_config_writing_step_hot_reloads_settings_with_the_new_ida_home(
     client, service = console
     ida_home = tmp_path / "ida-pro"
     monkeypatch.setattr(
-        legacy,
+        meta_routes,
         "run_setup_step",
         lambda settings, step, **kw: {"ok": True, "ida_home": str(ida_home)},
     )
@@ -341,7 +343,7 @@ def test_a_config_writing_step_hot_reloads_settings_with_the_new_ida_home(
 def test_pick_file_reports_unavailable_off_windows(
     console: tuple[TestClient, AnalysisService], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(legacy, "is_windows_host", lambda: False)
+    monkeypatch.setattr(session_routes, "is_windows_host", lambda: False)
 
     data = console[0].post("/api/ui/pick-file", headers=AUTH).json()["data"]
 
