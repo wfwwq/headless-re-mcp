@@ -24,6 +24,8 @@ concurrency:
   # A nightly run is not cancelled by the next one: a suite that takes close
   # to the timeout would otherwise never finish if runs overlapped.
   cancel-in-progress: false
+permissions:
+  contents: read
 
 jobs:
   linux-nightly:

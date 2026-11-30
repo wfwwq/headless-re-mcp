@@ -18,7 +18,11 @@ jobs:
       run:
         shell: pwsh
     steps:
+      # The MSI job alone holds contents: write; do not leave that token in
+      # .git/config where npm ci and choco install run.
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-python@v7
         with:

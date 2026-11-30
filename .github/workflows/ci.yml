@@ -9,6 +9,8 @@ on:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
 
 jobs:
   # Time budget, measured on a 4-vCPU Linux box with --cov (Windows estimated 2-4x):
