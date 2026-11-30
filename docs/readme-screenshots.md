@@ -2,7 +2,7 @@
 
 `docs/screenshots/` 里的三张图截自真实运行的本机 Web 控制台，不是设计稿、手绘 mockup，也不是图像生成模型产出的素材。
 
-- 环境：Linux x86_64（Ubuntu 24.04），仓库 `c966cffe3`，版本 0.2.1
+- 环境：Linux x86_64（Ubuntu 24.04），仓库 `c966cffe3`（本版发布为 0.3.0）
 - 服务：`python -m headless_re_mcp serve-web --port 8765`，只监听 `127.0.0.1`，访问链接带启动时生成的 token
 - 浏览器：Playwright 1.65.2 驱动 Chrome for Testing 159.0.8154.6；视口 1440×900，`deviceScaleFactor=2`，暗色主题
 - 输出：PNG，2880×1800（GitHub 按正文宽度缩放显示，点击可看原图）
