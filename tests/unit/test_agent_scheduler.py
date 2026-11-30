@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from pathlib import Path
 from typing import Any
 
@@ -494,6 +495,14 @@ async def test_the_watchdog_is_swept_from_the_scheduler_loop(tmp_path: Path) -> 
 
     await scheduler._maybe_sweep()
     assert sweeps == [], "an interval of zero disables the sweep"
+
+    # _last_sweep starts at 0.0, so "is a sweep due" reads as
+    # monotonic() - 0 >= interval -- true only once the machine has been up
+    # for a whole interval. On a freshly booted container that is false and
+    # the first due sweep never happens, which made this test pass on a warm
+    # machine and fail on a cold one. Set the baseline instead of assuming
+    # uptime.
+    scheduler._last_sweep = time.monotonic() - 31.0
 
     # Comfortably longer than a thread-pool dispatch, so this measures the
     # cadence rather than how long it took to hand the sweep to a worker.
