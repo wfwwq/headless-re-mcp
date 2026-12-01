@@ -67,7 +67,7 @@ Python 运行时与全部依赖在包内，装完直接用：
 & "$env:LOCALAPPDATA\HeadlessReMcp\headless-re-mcp.cmd" doctor --json
 ```
 
-首次启动会自检环境并打印带 token 的本地地址。IDA 与 x64dbg 仍需自备，在监控台里填路径即可。
+首次启动会自检环境并打印带 token 的本地地址（该地址等同本机控制台口令，不要粘贴分享或留在录屏里）。IDA 与 x64dbg 仍需自备，在监控台里填路径即可。
 
 ### Linux：从源码
 

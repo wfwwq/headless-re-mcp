@@ -505,3 +505,31 @@ urllib3  1.23  PYSEC-2026-1995  1.26.19,2.2.2
 | 9 | `artifact_file` 补 `nosniff`/`attachment`；`write_allowed` 默认 False；`/assets` 的例外写进文档 | L-4、L-5、L-2 |
 
 前 5 项都与"别人能替换你发布的东西"有关，建议一起做；第 6 项是当前唯一已经让 CI 变红的项。
+
+---
+
+## 附 E：Low 八项的修复状态（2026-12）
+
+本次只做"代码层面"能改的部分（附 D 的第 8、9 项及其相邻项）。C-1、H-1…H-5、M-1…M-3
+以及附 D 第 1–7 项都是仓库设置/发布链/依赖锁的事，位于 Actions、PyPI 与 MSI 签名侧，
+不在这一批内。
+
+> 说明：下面引用的行号是**审查当时**的布局。审查之后 `web/routes/legacy.py` 已按域拆成
+> `console.py`、`artifacts.py`、`guards.py`、`spa.py`、`agent.py` 等模块，同一份逻辑的
+> 多份拷贝也随之消失——L-1 的"三处拷贝"在修复前只剩 `spa.py` 与 `agent.py` 两处。
+
+| 项 | 结论 | 落地 | 钉住它的测试 |
+|---|---|---|---|
+| L-1 非 ASCII token 变 500 | 已修 | 新增 `web/routes/guards.py::token_matches`（UTF-8 bytes 比较，`UnicodeError`/`TypeError` 一律拒绝），`require_token` 与 `bootstrap_cookie_ok` 统一走它，`spa.py`/`agent.py` 的本地拷贝删除；全仓只剩一处 `compare_digest` | `test_web_token_guards.py`（6 例：非 ASCII bearer、非 ASCII query、非 ASCII cookie、非 ASCII 配置 token 仍能匹配）；`test_web_console.py::test_a_non_ascii_token_is_rejected_with_401_not_500` 用 Latin-1 原始字节走真实 ASGI 栈 |
+| L-2 `/assets/*` 免鉴权与文档矛盾 | 已修（选 (a)+结构性门禁） | `SECURITY.md` 把 `/assets/*` 写成第四个、也是唯一的静态例外，并说明它只吐构建产物、无目录索引、不越界；契约测试新增 Mount 断言：`app.routes` 里的 `Mount` 必须恰好是 `/assets` 且为 `StaticFiles`，新加挂载点会直接红 | `test_the_assets_mount_is_the_only_route_that_needs_no_token`、`test_every_route_refuses_an_unauthenticated_request_except_the_probe_trio` |
+| L-3 `"localhost"` 当回环 | 已修 | `require_loopback` 只认 `testclient`（测试客户端专用）与真正的回环 IP 字面量；`"localhost"` 与任何非 IP 字符串都是 `403 loopback_only` | `test_web_token_guards.py` 参数化：`127.0.0.1`/`::1`/`testclient` 通过，`localhost`/`LOCALHOST`/`10.0.0.5`/`::ffff:10.0.0.5`/空串/无 client 全部 403 |
+| L-4 `write_allowed` fail-open | 已修 | `CommandCatalog.__init__` 默认 `False`；`mcp/server.py`、`tools/assembly.py`、`web/app.py` 三处入口本来就显式赋值，现在"忘记赋值"等于只读而不是全开 | `test_tools_catalog_guards.py::test_a_catalog_nobody_configured_refuses_writes`；原有 `test_invoke_runs_a_bound_write_then_refuses_when_read_only` 改为显式打开 |
+| L-5 artifact 下载可内联渲染 | 已修 | `artifact_file` 一律 `application/octet-stream` + `Content-Disposition: attachment` + `X-Content-Type-Options: nosniff`，不看扩展名 | `test_artifact_download_serves_only_real_files_under_the_root` 断言三个响应头 |
+| L-6 bootstrap session 随机淘汰 | 已修 | `app.state.bootstrap_sessions` 改为 `deque(maxlen=32)`，`console.py` 只 append，最旧的自动出队 | `test_bootstrap_sessions_stay_bounded_and_evict_the_oldest`（连开 41 次，长度恒 32、第一个被淘汰、最新一个仍是当前 cookie） |
+| L-7 启动器打印带 token 的 URL | 保留行为，消解文档矛盾 | `README` 与 `SECURITY.md` 现在都写明这是**有意例外**（首次打开控制台只能靠它），并在 URL 下面加一行警告：该地址等同口令，勿粘贴/录屏；token 文件是 0600 | `test_web_launch.py`、`test_web_launch_parsing.py`（启动器输出契约） |
+| L-8 `.gitignore` 不覆盖本地凭据 | 已修 | `.gitignore` 增加 `config.json`、`providers.json`、`web_token.json`（逐条列，不用 `*.json`） | 仓库卫生测试 `test_repository_hygiene.py` |
+
+剩余待办（都需要仓库设置或发布凭据，不是代码改动）：私密漏洞报告渠道与旧账号清理
+（C-1/H-1）、MSI Authenticode（C-1）、Actions SHA 固定与最小权限（H-3/H-4/H-5）、
+release 走 CI provenance（H-2）、前端依赖升级与重建 SPA（M-1）、Python 带哈希约束（M-2）、
+第三方镜像换源（M-3）。

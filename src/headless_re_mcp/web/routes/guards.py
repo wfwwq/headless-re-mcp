@@ -49,10 +49,28 @@ def repair_encoded_token_query(query_string: bytes) -> bytes:
     return f"{prefix}token={secret}{tail}".encode("ascii", errors="replace")
 
 
+def token_matches(provided: str | None, token: str) -> bool:
+    """Constant-time token compare that survives hostile encodings.
+
+    ``secrets.compare_digest`` raises TypeError on non-ASCII ``str``, so a
+    Latin-1 Authorization header turned a 401 into a 500 (and an incident log
+    line) before reaching any auth decision. Comparing UTF-8 bytes keeps the
+    timing property and makes every malformed token a plain rejection.
+    """
+    if not provided:
+        return False
+    try:
+        return secrets.compare_digest(provided.encode("utf-8"), token.encode("utf-8"))
+    except (UnicodeError, TypeError):
+        return False
+
+
 def require_loopback(request: Request) -> None:
     host = request.client.host if request.client else ""
-    # Starlette TestClient reports host "testclient"; treat as loopback for unit tests.
-    if host in {"testclient", "localhost"}:
+    # Starlette TestClient reports host "testclient"; a real socket always
+    # reports an IP literal, so "localhost" has no legitimate producer and must
+    # not widen loopback to "anything claiming that name".
+    if host == "testclient":
         return
     try:
         addr = ipaddress.ip_address(host)
@@ -65,12 +83,8 @@ def require_loopback(request: Request) -> None:
 def bootstrap_cookie_ok(app: FastAPI, token_cookie: str | None) -> bool:
     if not token_cookie:
         return False
-    sessions: set[str] = app.state.bootstrap_sessions
-    return any(
-        len(token_cookie) == len(session_token)
-        and secrets.compare_digest(token_cookie, session_token)
-        for session_token in tuple(sessions)
-    )
+    sessions = app.state.bootstrap_sessions
+    return any(token_matches(token_cookie, session_token) for session_token in tuple(sessions))
 
 
 def require_token(
@@ -87,7 +101,7 @@ def require_token(
         provided = token_query.strip()
     elif bootstrap_cookie_ok(app, token_cookie):
         return
-    if not provided or not secrets.compare_digest(provided, token):
+    if not token_matches(provided, token):
         raise HTTPException(status_code=401, detail="unauthorized")
 
 

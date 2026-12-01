@@ -114,6 +114,19 @@ def test_uncategorized_names_is_empty_for_a_fully_classified_catalog() -> None:
     assert CommandCatalog().uncategorized_names() == ()
 
 
+def test_a_catalog_nobody_configured_refuses_writes() -> None:
+    """Fail closed: a forgotten assignment must not grant full local access."""
+    assert CommandCatalog().write_allowed is False
+    cat = CommandCatalog([_spec("w.tool", effects=frozenset({ToolEffect.STATE_CHANGE}))])
+    cat.bind_handler(
+        "w.tool", lambda **_: {"ok": True, "data": None, "error": None, "meta": {}},
+        input_schema={"type": "object"}, description="d",
+    )
+    refused = cat.invoke("w.tool", {})
+    assert refused["ok"] is False
+    assert refused["error"]["code"] == "write_disabled"
+
+
 def test_invoke_runs_a_bound_write_then_refuses_when_read_only() -> None:
     cat = CommandCatalog([_spec("w.tool", effects=frozenset({ToolEffect.STATE_CHANGE}))])
     calls: list[dict[str, Any]] = []
@@ -125,6 +138,7 @@ def test_invoke_runs_a_bound_write_then_refuses_when_read_only() -> None:
     bound = cat.bind_handler("w.tool", handler, input_schema={"type": "object"}, description="d")
     assert bound.confirm_required is True
 
+    cat.write_allowed = True  # every entry point opens it from local_full_access
     assert cat.invoke("w.tool", {"value": 1})["ok"] is True
     assert calls == [{"value": 1}]
 

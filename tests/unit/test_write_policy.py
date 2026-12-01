@@ -93,6 +93,9 @@ def test_writes_run_normally_when_full_access_is_allowed() -> None:
     catalog = _catalog(frozenset({ToolEffect.STATE_CHANGE}))
     calls: list[str] = []
     _register(catalog, calls)
+    # The catalog itself is fail-closed; every entry point opens it from
+    # local_full_access before serving, which is what this pins.
+    catalog.write_allowed = True
 
     spec = catalog.get("probe.act")
     assert spec is not None and spec.handler is not None
@@ -129,6 +132,7 @@ def test_the_policy_is_read_per_call_not_frozen_at_registration() -> None:
 
     spec = catalog.get("probe.act")
     assert spec is not None and spec.handler is not None
+    catalog.write_allowed = True  # as every entry point sets it from the setting
     assert spec.handler(value="first")["ok"] is True
     catalog.write_allowed = False
 

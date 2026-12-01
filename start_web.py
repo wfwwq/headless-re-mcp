@@ -33,6 +33,12 @@ def _log(msg: str) -> None:
     print(msg, flush=True)
 
 
+_TOKEN_URL_WARNING = (
+    "注意：上面的完整 URL 含访问令牌，等同于本机控制台口令——"
+    "请勿粘贴到聊天、工单或录屏里；Token 文件（0600）就在本机。"
+)
+
+
 def _preflight(settings: object) -> int:
     """在 WebUI 起来之前跑安装向导同款依赖步骤。返回非 0 表示严重失败。"""
     from headless_re_mcp.web.setup import run_setup_step
@@ -161,6 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         url = f"http://{host}:{preferred}/?{query}"
         _log(f"检测到监控台已在运行：http://{host}:{preferred}/")
         _log(f"Token 文件：{token_path}")
+        _log(_TOKEN_URL_WARNING)
         _log("将打开已有实例，不再重复绑定端口。")
         if not args.no_browser:
             try:
@@ -197,6 +204,7 @@ def main(argv: list[str] | None = None) -> int:
 
     _log(f"监听地址：http://{host}:{bind_port}/")
     _log(f"完整 URL：{url}")
+    _log(_TOKEN_URL_WARNING)
     _log(f"Token 文件：{token_path}")
     _log("说明：IDA 永不打包；需要时在安装向导中配置本机路径。")
     _log("提示：python start_web.py --wizard")

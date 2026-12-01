@@ -63,7 +63,16 @@ def register_artifact_routes(
             raise HTTPException(status_code=403, detail="artifact_outside_root") from exc
         if not resolved.is_file():
             raise HTTPException(status_code=404, detail="artifact_missing")
-        return FileResponse(resolved)
+        # An artifact is whatever the target produced, so its extension is not
+        # evidence of its type: serve every download as an opaque attachment and
+        # forbid content sniffing, otherwise a crafted .html/.svg artifact runs
+        # script on the console origin and reads window.__TOKEN__ with it.
+        return FileResponse(
+            resolved,
+            media_type="application/octet-stream",
+            filename=resolved.name,
+            headers={"X-Content-Type-Options": "nosniff"},
+        )
 
     @app.get("/api/audit")
     def audit(

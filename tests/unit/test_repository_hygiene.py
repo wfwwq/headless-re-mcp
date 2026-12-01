@@ -136,6 +136,11 @@ def test_gitignore_covers_local_build_and_test_residue() -> None:
         "*.tmp",
         "*.part",
         "artifacts/*",
+        # Local credentials: the token, provider keys, and config sit beside each
+        # other in the config dir; a repo-local --config must never be committable.
+        "web_token.json",
+        "providers.json",
+        "config.json",
     ):
         assert required in ignored
 

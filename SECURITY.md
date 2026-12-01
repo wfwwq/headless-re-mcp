@@ -72,9 +72,21 @@ Frida 脚本——每个能力都是具名、参数经校验的工具。任何�
   回环之内,除 `/healthz` 外还有两条刻意免 token 的监督探针:`/readyz`(就绪)与
   `/metrics`(Prometheus 抓取)——这样本机 supervisor 无需持有控制台 token 即可探活,
   三者的响应都不含任何秘密;其余全部路由(含 SPA 页面本身)一律要求 token,
-  这条性质由契约测试逐路由强制;
+  这条性质由契约测试逐路由强制。唯一的静态例外是 `/assets/*`:它是 SPA 构建产物
+  (`/assets/index-<hash>.js|css`)的只读挂载,浏览器标签无法给 `<script src>` 附加
+  Authorization 头,因此这一条前缀由静态挂载在 token 检查之前应答——它只吐构建里的
+  静态文件,没有目录索引、没有 API、也不会越过构建目录(`/assets/` 与 `/assets/..`
+  路径均为 404),`test_web_console.py` 逐条钉住这三条性质。不要把任何秘密文件放进
+  `webui` 构建产物;
 - 给不可信的 MCP 客户端只读部署(`local_full_access: false`),
   或用 `agent_never_auto_approve` 把高危写操作钉死为人工批准。
+
+关于"token 不出现在日志"这条目标,有一个**有意的例外**:`start_web.py` 首次启动时
+会把带 `?token=` 的完整本机 URL 打到 stdout(README 也这么写),因为这是让用户第一次
+打开控制台的唯一入口——token 文件是 `0600`,但没有它就只能去翻文件。启动器会在
+URL 下面紧跟一行警告,提醒不要把该地址外传;把输出重定向到日志文件、或共享屏幕时,
+这一行 token 就是日志里的唯一秘密。需要自动化部署时用 `--no-browser` 加
+`HEADLESS_RE_WEB_TOKEN` 之类的注入方式,不要让启动器的输出进 CI 日志。
 
 ## 安全开关速查(配置项)
 

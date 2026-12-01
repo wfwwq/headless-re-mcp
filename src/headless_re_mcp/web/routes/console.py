@@ -114,10 +114,7 @@ def register_console_routes(
         )
         if token_q:
             bootstrap_session = secrets.token_urlsafe(32)
-            sessions: set[str] = app.state.bootstrap_sessions
-            if len(sessions) >= 32:
-                sessions.pop()
-            sessions.add(bootstrap_session)
+            app.state.bootstrap_sessions.append(bootstrap_session)
             response.set_cookie(
                 "headless_re_bootstrap",
                 bootstrap_session,

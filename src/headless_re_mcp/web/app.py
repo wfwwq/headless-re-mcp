@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -56,7 +57,10 @@ def create_app(
     app.state.service = service
     app.state.token = token
     app.state.settings = cfg
-    app.state.bootstrap_sessions = set()
+    # Bounded FIFO of bootstrap cookies: appending the 33rd drops the oldest, so
+    # a long-lived console cannot accumulate sessions and a fresh login never
+    # evicts an unrelated tab (set.pop() chose its victim arbitrarily).
+    app.state.bootstrap_sessions = deque(maxlen=32)
     register_guard_middleware(app, token=token)
     register_console_routes(app, service, token=token)
     register_meta_routes(app, service, token=token)

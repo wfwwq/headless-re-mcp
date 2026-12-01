@@ -412,8 +412,12 @@ class CommandCatalog:
         self._specs = indexed
         # Read at call time rather than at registration, so a deployment can be
         # put in read-only mode without rebuilding the tool surface, and so tools
-        # keep being discoverable instead of silently vanishing.
-        self.write_allowed = True
+        # keep being discoverable instead of silently vanishing. The default is
+        # closed: a caller that forgets to set the flag (a new entry point, a test
+        # harness, this module used as a library) gets a read-only catalog instead
+        # of silent full local access. Every entry point assigns it explicitly
+        # from settings.local_full_access before serving requests.
+        self.write_allowed = False
 
     def get(self, name: str) -> CommandSpec | None:
         return self._specs.get(name)

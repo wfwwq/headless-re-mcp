@@ -150,6 +150,89 @@ def test_token_query_cookie_authorizes_later_api_calls(tmp_path: Path) -> None:
     assert ok.json()["ok"] is True
 
 
+def test_a_non_ascii_token_is_rejected_with_401_not_500(tmp_path: Path) -> None:
+    """Both routes must turn an undecodable token into a plain rejection.
+
+    ``secrets.compare_digest`` raises TypeError on non-ASCII ``str``: a Latin-1
+    bearer or a percent-decoded ``?token=%C3%A9`` used to reach the exception
+    boundary and answer 500, which both leaks that the token compare ran and
+    writes an incident line an unauthenticated client controls.
+    """
+    settings = _settings(tmp_path)
+    service = AnalysisService(settings)
+    token = "test-token-value-0123456789abcdef"
+    client = TestClient(create_app(service, token=token, settings=settings))
+
+    # httpx refuses a non-ASCII str header, so send the Latin-1 bytes a client
+    # that guessed the wrong charset would put on the wire.
+    bearer = client.get("/api/sessions", headers={"Authorization": b"Bearer caf\xe9"})
+    assert bearer.status_code == 401
+    assert bearer.json()["detail"] == "unauthorized"
+
+    query = client.get("/?token=caf\u00e9")
+    assert query.status_code == 401
+
+    wrong = client.get(
+        "/api/sessions",
+        headers={"Authorization": b"Bearer " + token[:-1].encode() + b"\xe9"},
+    )
+    assert wrong.status_code == 401
+
+
+def test_bootstrap_sessions_stay_bounded_and_evict_the_oldest(tmp_path: Path) -> None:
+    """A tab that logged in hours ago must not be evicted by a newer one.
+
+    The set this replaced dropped an arbitrary entry, so a fresh login could log
+    a second tab out and a long-lived console accumulated unbounded sessions.
+    """
+    settings = _settings(tmp_path)
+    service = AnalysisService(settings)
+    token = "test-token-value-0123456789abcdef"
+    app = create_app(service, token=token, settings=settings)
+    client = TestClient(app)
+
+    assert client.get("/?token=" + token).status_code == 200
+    first = app.state.bootstrap_sessions[0]
+    assert first
+
+    for _ in range(40):
+        assert client.get("/?token=" + token).status_code == 200
+
+    sessions = app.state.bootstrap_sessions
+    assert len(sessions) == 32
+    assert first not in sessions  # oldest evicted
+    assert sessions[-1] == client.cookies.get("headless_re_bootstrap")
+
+
+def test_the_assets_mount_is_the_only_route_that_needs_no_token(tmp_path: Path) -> None:
+    """SECURITY.md documents this exception; pin it to static files only.
+
+    ``/assets`` is a Starlette mount, so it runs behind the loopback guard but
+    before the per-route token check. That is acceptable only while it serves the
+    build's static files and nothing else -- no index, no API, no listing.
+    """
+    settings = _settings(tmp_path)
+    service = AnalysisService(settings)
+    token = "test-token-value-0123456789abcdef"
+    client = TestClient(create_app(service, token=token, settings=settings))
+
+    spa_dir = Path(__file__).resolve().parents[2] / "src" / "headless_re_mcp" / "web" / "spa"
+    assets = spa_dir / "assets"
+    if not assets.is_dir():
+        pytest.skip("SPA build not present")
+
+    first = sorted(p.name for p in assets.iterdir() if p.is_file())[0]
+    served = client.get(f"/assets/{first}")
+    assert served.status_code == 200
+    assert served.content
+
+    # The mount must not become a directory index or a path out of the build.
+    assert client.get("/assets/").status_code == 404
+    # A traversal that stays inside the mount's URL space must not escape it.
+    assert client.get("/assets/%2e%2e/index.html").status_code == 404
+    assert client.get("/").status_code == 401
+
+
 def test_the_spa_fallback_serves_deep_links_but_never_api_paths(tmp_path: Path) -> None:
     """The catch-all route must behave like a router, not a wildcard.
 
@@ -386,6 +469,10 @@ def test_artifact_download_serves_only_real_files_under_the_root(
     served = client.get("/api/artifacts/dump/file", headers=headers)
     assert served.status_code == 200
     assert served.content == b"artifact bytes"
+    # Artifact bytes are the target's, not ours: never sniffed, never rendered.
+    assert served.headers["content-type"] == "application/octet-stream"
+    assert served.headers["x-content-type-options"] == "nosniff"
+    assert served.headers["content-disposition"] == 'attachment; filename="dump.bin"'
 
     # A row whose file is gone is a clean 404, not a traceback.
     inside.unlink()
@@ -1147,6 +1234,8 @@ def test_every_route_refuses_an_unauthenticated_request_except_the_probe_trio(
     import re
 
     from fastapi.routing import APIRoute
+    from starlette.routing import Mount
+    from starlette.staticfiles import StaticFiles
 
     settings = _settings(tmp_path)
     service = AnalysisService(settings)
@@ -1180,6 +1269,14 @@ def test_every_route_refuses_an_unauthenticated_request_except_the_probe_trio(
                 offenders.append((method, route.path, response.status_code))
     assert checked >= 80, f"route walk looks broken, only checked {checked}"
     assert not offenders, f"routes answering without a token: {offenders}"
+
+    # A Mount answers before any per-route token check, so the walk above can
+    # never see one: a new static mount would silently bypass the gate. The only
+    # reviewed mount is the SPA build's /assets (documented in SECURITY.md as
+    # the fourth deliberate exception); anything else must be reviewed here.
+    mounts = {route.path: route for route in app.routes if isinstance(route, Mount)}
+    assert set(mounts) == {"/assets"}, f"unreviewed mounts: {sorted(mounts)}"
+    assert isinstance(mounts["/assets"].app, StaticFiles)
 
     # The three deliberate exceptions serve, and none of them leaks the token.
     for path in sorted(unauthenticated_by_design):

@@ -63,3 +63,11 @@ external/optional/**
 !external/optional/README.md
 !external/optional/.gitkeep
 .pytest-integration.lock
+
+# Machine-local runtime state: the config, the provider key store, and the web
+# token sit beside each other in the config dir. They are outside the repo by
+# default, but a HEADLESS_RE_CONFIG (or a dev run with a repo-local path) puts
+# them here -- never commit any of them.
+config.json
+providers.json
+web_token.json

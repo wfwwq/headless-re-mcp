@@ -5,6 +5,19 @@ until 1.0 the tool surface may still change between minor versions.
 
 ## [Unreleased]
 
+### 安全审查的代码项（L-1…L-8）
+
+Web 控制台的鉴权比较收敛成一个 `token_matches()`：非 ASCII 的 `Authorization` 头或
+`?token=` 以前会让 `secrets.compare_digest` 抛 `TypeError`、把 401 变成 500 并写一条
+incident，现在一律是干净的 401；回环判定不再把字符串 `"localhost"` 当本机；
+`CommandCatalog.write_allowed` 默认改成 `False`（fail-closed，三个入口本就显式赋值）；
+artifact 下载固定 `application/octet-stream` + `attachment` + `nosniff`，不再按扩展名
+内联渲染；bootstrap 会话改成 `deque(maxlen=32)`，淘汰最旧而不是随机；`.gitignore`
+补上 `config.json`/`providers.json`/`web_token.json`；`/assets/*` 作为唯一静态例外写进
+`SECURITY.md`，并由契约测试钉住"只允许这一个 Mount"。启动器仍打印带 token 的完整
+URL（首次打开控制台只能靠它），但紧跟一行警告，README/SECURITY.md 的表述已一致。
+细节见 [docs/security-review-2026-11.md](docs/security-review-2026-11.md) 附 E。
+
 ### 未知状态不再冒充确定值（错误边界审查十项）
 
 审查里「把未知当确定值」的十处全部改掉：frida-server 的 ps 探针失败不再当成「没在
