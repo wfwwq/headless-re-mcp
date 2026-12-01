@@ -191,6 +191,10 @@ def test_tree_walk_descends_within_depth_and_skips_foreign_children(
         "the foreign-PID sibling must not appear in the tree"
     )
     assert top["children"][0]["children"] == [], "max_depth=1 stops before the grandchild"
+    # Stopping by depth is not a leaf: the node says why its list is empty.
+    assert top["children"][0]["children_known"] is False
+    assert top["children"][0]["children_stop"] == "max_depth"
+    assert tree["partial"] is False
     assert top["rect"] == {"left": 1, "top": 2, "right": 30, "bottom": 40}
 
 

@@ -129,6 +129,10 @@ def build_uia_tree(
         item["children"] = []
         item["children_known"] = True
         if depth >= max_depth:
+            # The walk stops here by request, so an empty list is not proof the
+            # control has no children. partial stays false: nothing failed.
+            item["children_known"] = False
+            item["children_stop"] = "max_depth"
             return item
         try:
             children = ctrl.GetChildren()

@@ -77,9 +77,11 @@ def build_ui_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
 
         Answers with nodes (each carrying children and children_known),
         count, truncated, partial, max_depth and max_nodes. children_known is
-        false on a node whose GetChildren call failed, and partial is true when
-        any node in the tree hit that; an empty children list is only "no
-        children" when children_known is true. There is no tree or windows
+        false when the child list is not proven complete: the node sits at
+        max_depth (children_stop="max_depth") or its GetChildren call failed
+        (children_error carries the cause, and partial is true for the tree).
+        An empty children list is only "no children" when children_known is
+        true. There is no tree or windows
         field.
         """
         return _dump(

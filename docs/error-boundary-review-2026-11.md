@@ -64,7 +64,7 @@ mixin 的 `except BaseException` 全部经过它——也就是说 100 多个工
 | 4 | `backends/apk/client.py` `certificates` | 签名块读不出时 `v1_signed=null`、`v1_signed_known=false`，不再报 `false` | `test_certificates_when_the_signing_block_will_not_enumerate` |
 | 5 | `backends/apk/client.py` `certificates` | 转换失败的证书计入 `skipped_certificates`，并置 `partial` | `test_certificates_tolerate_missing_signatures_and_odd_certs` |
 | 6 | `backends/proxy/client.py` `_headers_len` | 量不出时返回 `null`；这样的 flow 计入 `size_known=false` 且不保留原始 body | `test_recorder_marks_a_flow_whose_headers_cannot_be_measured` |
-| 7 | `core/ui_uia.py` `build_uia_tree` | 节点带 `children_known`（失败时 `false` + `children_error`），整棵树带 `partial` | `test_tree_walk_survives_a_children_query_crash` |
+| 7 | `core/ui_uia.py` `build_uia_tree` | 节点带 `children_known`：查询失败时 `false` + `children_error`，到 `max_depth` 时 `false` + `children_stop="max_depth"`（深度截断不算 `partial`）；整棵树带 `partial` | `test_tree_walk_survives_a_children_query_crash`、`test_tree_walk_descends_within_depth_...` |
 | 8 | `core/ui_uia.py` `set_value_uia` | 模式查询失败重试一次；`SetValue` 失败改走 `set_edit_text`，不再重复同一个调用 | `test_set_value_uses_the_edit_text_helper_when_setvalue_fails`、`..._without_a_second_setter_still_raises` |
 | 9 | `core/session.py` `hydrate_persisted_sessions` | 读库失败写 `WARNING` 并带 traceback，返回 0 不再是静默事件 | `test_hydration_failure_is_logged_not_silent` |
 | 10 | `core/service_ui.py` 窗口整理 | 子窗口探针失败时 `child_probe_failed=true`，hint 说明「空列表不等于没有窗口」 | `test_finalize_windows_tolerates_a_failing_child_probe` |
