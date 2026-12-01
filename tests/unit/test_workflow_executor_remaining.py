@@ -27,4 +27,7 @@ def test_remaining_raises_exactly_at_the_deadline() -> None:
 
 def test_remaining_returns_time_left_before_the_deadline() -> None:
     remaining = _remaining(monotonic() + 5.0)
-    assert 0 < remaining <= 5.0
+    # Two monotonic() reads can differ by a rounding step on Windows (the
+    # counter is a float), so "at most the window" needs an epsilon: this
+    # assertion failed on a runner with 5.000000000000057.
+    assert 0 < remaining <= 5.0 + 1e-6
