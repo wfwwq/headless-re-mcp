@@ -59,6 +59,22 @@ jobs:
           path: coverage.xml
           if-no-files-found: warn
 
+      # The suite proves single calls; this repeats one console journey and
+      # fails on file-descriptor, thread, RSS or heap drift between rounds. It
+      # is the only place a "it gets heavier over a day" regression can show up
+      # before a user sees it, so it runs after (and independently of) the tests.
+      - name: Console soak (resource drift)
+        timeout-minutes: 20
+        run: python scripts/soak.py --rounds 5 --sessions 25 --with-backends --json soak.json
+
+      - name: Upload soak report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: soak-nightly-linux
+          path: soak.json
+          if-no-files-found: warn
+
   windows-nightly:
     runs-on: windows-latest
     # The Windows runner is the slowest and most flake-prone; a red Windows

@@ -5,6 +5,16 @@ until 1.0 the tool surface may still change between minor versions.
 
 ## [Unreleased]
 
+### 稳定性：一条命令量出"跑久了会不会变慢/变重"
+
+新增 `scripts/soak.py`：用 WebUI 自己调的那套 HTTP 路由反复走
+建会话 → 读会话/监视/产物/时间线/工具指标 → 关会话，逐轮对比文件描述符、线程、RSS 与
+Python 堆，退出码直接说明有没有漂移；`--with-backends` 再把一个会话送进 IDA / x64dbg /
+浏览器，每个阶段记 pass / refused（无该后端，附错误码）/ fail。nightly 增加 5 轮 × 25 会话
+的一步并上传 `soak.json`。本地实测 200 个会话后 fd 与线程零增长、`sessions` 表稳定在 64 行
+（保留上限）、`audit` 表按行数裁剪；唯一持续增长的是每个会话一份的
+`artifacts/sessions/<id>/timeline.jsonl`，那是关闭后仍可查看历史的有意设计。
+
 ### 安全审查的代码项（L-1…L-8）
 
 Web 控制台的鉴权比较收敛成一个 `token_matches()`：非 ASCII 的 `Authorization` 头或

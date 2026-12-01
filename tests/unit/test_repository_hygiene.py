@@ -69,6 +69,8 @@ def test_public_root_and_script_entries_are_deliberately_small() -> None:
         "verify_msi.ps1",
         # Splits the unit suite across CI shards; see .github/workflows/ci.yml.
         "ci_shard.py",
+        # Repeats a real console journey and reports resource drift; nightly runs it.
+        "soak.py",
     }
 
 

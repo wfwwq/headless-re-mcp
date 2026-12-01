@@ -337,6 +337,22 @@ npx vitest run
 npm run build          # 产物直接写入 src/headless_re_mcp/web/spa
 ```
 
+稳定性自检（不需要 IDA / x64dbg / adb / 浏览器，任何机器都能跑）：
+
+```powershell
+python scripts/soak.py                              # 3 轮 × 20 个会话，看有没有漂移
+python scripts/soak.py --rounds 10 --sessions 50 --with-backends --json soak.json
+```
+
+它走的是 WebUI 自己调的那套 HTTP 路由：建会话 → 读会话/监视/产物/时间线/工具指标 →
+关会话，逐轮对比文件描述符、线程数、RSS 与 Python 堆的增长；`--with-backends` 再把一个
+会话依次送进 IDA / x64dbg / 浏览器，每个阶段记 `pass`（真的跑通了）、`refused`（这台机器
+没有该后端，附错误码）或 `fail`（500/异常）。退出码 0 表示每轮都在预算内，1 表示有东西在
+长或有调用不再应答。在 Windows 上 fd/RSS 两列显示 `n/a`，判定改用线程、堆与延迟；
+`artifacts/sessions/<id>/timeline.jsonl` 每个会话留一份是**有意**的（关闭后仍能看历史），
+它会让 `files` 列每轮长一个，不是泄漏。nightly 每天跑一次 5 轮 × 25 个会话，报告作为
+`soak-nightly-linux` 产物上传。
+
 Windows 硬约束：分析器进程（IDA / x64dbg headless）顶层窗口必须为 0；目标程序 GUI 不受此限。
 
 `tests/integration/test_m10_ui_*` 会驱动目标窗口，需要独占的交互桌面：跑这几个 gate 时不要在
