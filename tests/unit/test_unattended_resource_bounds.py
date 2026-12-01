@@ -3577,7 +3577,12 @@ class TestFridaServerEnsureIsHonest:
         backend = AdbBackend()
         backend._device = lambda serial: Dev()  # type: ignore[method-assign]
         result = backend.ensure_frida_server("emulator-5554")
-        assert result == {"running": True, "pushed": False, "port": 27042}
+        assert result == {
+            "running": True,
+            "pushed": False,
+            "port": 27042,
+            "state_known": True,
+        }
 
 
 class TestDeviceLaunchIsHonest:
@@ -3695,8 +3700,9 @@ class TestAdbHostCallsAreBounded:
                 seen.append(timeout)
                 return "ok"
 
-        bound = _bind_open_transport(Dev(), _ADB_TRANSPORT_TIMEOUT_S)
-        bound.open_transport()
+        dev = Dev()
+        assert _bind_open_transport(dev, _ADB_TRANSPORT_TIMEOUT_S) is True
+        dev.open_transport()
         assert seen == [_ADB_TRANSPORT_TIMEOUT_S]
 
 
