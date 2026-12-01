@@ -100,7 +100,7 @@ def test_headers_len_handles_multi_dict_none_and_errors() -> None:
         def items(self, multi: bool = False) -> Any:
             raise RuntimeError("broken header map")
 
-    assert _headers_len(SimpleNamespace(headers=_BoomHeaders())) == 0
+    assert _headers_len(SimpleNamespace(headers=_BoomHeaders())) is None
 
 
 def test_headers_len_stops_at_the_stored_body_ceiling(
@@ -944,3 +944,22 @@ def test_close_all_stops_every_instance() -> None:
     backend.close_all()
     assert sorted(stopped) == ["a", "b"]
     assert backend._instances == {}
+
+
+def test_recorder_marks_a_flow_whose_headers_cannot_be_measured() -> None:
+    """An unmeasurable flow must not slip past the retention budget."""
+
+    class _BadHeaders:
+        def items(self, multi: bool = False) -> Any:
+            del multi
+            raise RuntimeError("headers unreadable")
+
+    flow = _flow(flow_id="unknown", status=200, body=b"payload")
+    flow.request.headers = _BadHeaders()
+    recorder = _FlowRecorder()
+    recorder.response(flow)
+
+    entry = recorder.snapshot()[0]
+    assert entry["size_known"] is False
+    assert entry["body_omitted"] is True
+    assert recorder.raw("unknown") is _OMITTED_BODY

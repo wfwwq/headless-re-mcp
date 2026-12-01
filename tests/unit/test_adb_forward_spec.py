@@ -83,7 +83,11 @@ def test_tcp_zero_is_refused_on_both_sides(side: str) -> None:
 def test_localabstract_and_jdwp_specs_still_work() -> None:
     backend = _backend()
     result = backend.forward("emulator-5554", "localabstract:frida", "jdwp:1234")
-    assert result == {"local": "localabstract:frida", "remote": "jdwp:1234"}
+    assert result == {
+        "local": "localabstract:frida",
+        "remote": "jdwp:1234",
+        "timeout_bound": True,
+    }
 
 
 def test_jdwp_is_only_valid_on_the_remote_side() -> None:

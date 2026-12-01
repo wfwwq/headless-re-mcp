@@ -117,9 +117,12 @@ def build_frida_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
     ) -> dict[str, Any]:
         """Push and start frida-server on a rooted device/emulator via adb (best-effort).
 
-        Answers with running, pushed and port, plus note when the process is
-        not visible. There is no ok field, no started field and no server field.
-        Envelope success with running false means the process is not visible.
+        Answers with running, state_known, pushed and port, plus note when the
+        process is not visible. running is null and state_known false when the
+        adb ps probe failed: nothing is pushed or started in that case, because
+        an unknown state is not "not running". There is no ok field, no started
+        field and no server field. Envelope success with running false and
+        state_known true means the process is not visible.
         bind_host is the interface frida-server listens on; it defaults to
         127.0.0.1, reachable over the USB/adb transport or an adb forward but
         not from the network. Pass 0.0.0.0 only to reach it by device IP.

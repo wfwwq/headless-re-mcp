@@ -27,7 +27,9 @@ def build_ui_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
         """List top-level windows for the session debuggee PID (opt-in children).
 
         Answers with windows, plus count, debuggee_pid, debugger_pid,
-        allowed_pids, blocked_pids and note. There is no items field and
+        allowed_pids, blocked_pids and note. When the child-window probe itself
+        fails, child_probe_failed is true and the hint says the empty list is
+        not conclusive. There is no items field and
         no tree field. Child-process windows require allow_child_pids or
         include_same_image_children. The headless debugger PID and MCP host PID
         are always blocked.
@@ -73,8 +75,12 @@ def build_ui_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
     ) -> dict[str, Any]:
         """Window/control tree for the debuggee PID (win32 or uia).
 
-        Answers with nodes (each carrying children), count, truncated,
-        max_depth and max_nodes. There is no tree or windows field.
+        Answers with nodes (each carrying children and children_known),
+        count, truncated, partial, max_depth and max_nodes. children_known is
+        false on a node whose GetChildren call failed, and partial is true when
+        any node in the tree hit that; an empty children list is only "no
+        children" when children_known is true. There is no tree or windows
+        field.
         """
         return _dump(
             analysis.ui_tree(

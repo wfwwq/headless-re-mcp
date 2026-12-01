@@ -114,9 +114,10 @@ def build_uia_tree(
     root = _control_from_hwnd(root_hwnd, allowed_pids)
     nodes = 0
     truncated = False
+    partial = False
 
     def walk(ctrl: Any, depth: int) -> JsonObject | None:
-        nonlocal nodes, truncated
+        nonlocal nodes, truncated, partial
         if nodes >= max_nodes:
             truncated = True
             return None
@@ -126,12 +127,18 @@ def build_uia_tree(
         nodes += 1
         item = _describe_control(ctrl)
         item["children"] = []
+        item["children_known"] = True
         if depth >= max_depth:
             return item
         try:
             children = ctrl.GetChildren()
-        except Exception:
+        except Exception as exc:  # noqa: BLE001 - COM can die mid-walk
+            # An empty children list said "leaf" even when the query itself
+            # failed, so a truncated tree looked complete.
             children = []
+            item["children_known"] = False
+            item["children_error"] = str(exc) or type(exc).__name__
+            partial = True
         for child in children or []:
             if nodes >= max_nodes:
                 truncated = True
@@ -148,6 +155,7 @@ def build_uia_tree(
         "max_depth": max_depth,
         "max_nodes": max_nodes,
         "truncated": truncated,
+        "partial": partial,
         "backend": "uia",
     }
 
@@ -197,9 +205,20 @@ def set_value_uia(
     if len(text) > 4096:
         raise UiPidBoundaryError("invalid_params", "text exceeds 4096 characters")
     ctrl = _control_from_hwnd(hwnd, allowed_pids)
-    try:
-        pattern = ctrl.GetValuePattern()
-        if pattern is not None:
+    failure: Exception | None = None
+    pattern: Any = None
+    # The pattern query itself can fail transiently (a COM hiccup), so it gets
+    # one retry. A failing SetValue is different: the same call on the same
+    # pattern fails the same way, so that path goes to a different setter.
+    for _attempt in range(2):
+        try:
+            pattern = ctrl.GetValuePattern()
+            break
+        except Exception as exc:  # noqa: BLE001 - retried once, reported below
+            failure = exc
+            pattern = None
+    if pattern is not None:
+        try:
             pattern.SetValue(text)
             return {
                 "hwnd": hwnd,
@@ -207,20 +226,27 @@ def set_value_uia(
                 "text": text,
                 "backend": "uia_value",
             }
-    except Exception:
-        pass
-    try:
-        ctrl.GetValuePattern().SetValue(text)
-    except Exception as exc:
-        raise UiPidBoundaryError(
-            "backend_error",
-            "UIA ValuePattern SetValue failed",
-            hwnd=hwnd,
-            detail=str(exc),
-        ) from exc
-    return {
-        "hwnd": hwnd,
-        "action": "text.set",
-        "text": text,
-        "backend": "uia_value",
-    }
+        except Exception as exc:  # noqa: BLE001 - try the other setter below
+            failure = exc
+    # Asking for the same pattern again and calling the same SetValue cannot
+    # succeed; the old "fallback" did exactly that. UIAWrapper's edit-text
+    # helper drives the control through a different route, so it is the only
+    # genuine retry.
+    edit_text = getattr(ctrl, "set_edit_text", None)
+    if callable(edit_text):
+        try:
+            edit_text(text)
+            return {
+                "hwnd": hwnd,
+                "action": "text.set",
+                "text": text,
+                "backend": "uia_set_edit_text",
+            }
+        except Exception as exc:  # noqa: BLE001
+            failure = exc
+    raise UiPidBoundaryError(
+        "backend_error",
+        "UIA ValuePattern SetValue failed",
+        hwnd=hwnd,
+        detail=str(failure) if failure is not None else "no value pattern",
+    )

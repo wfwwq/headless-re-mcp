@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -249,3 +250,23 @@ def test_store_row_survives_a_missing_file(tmp_path: Path) -> None:
     assert session.locator == str(missing)
     assert session.metadata.get("missing_file") is True
     assert session.architecture == Architecture.X86
+
+
+def test_hydration_failure_is_logged_not_silent(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A store read failure used to return 0 with no trace at all."""
+
+    class _Broken:
+        def list_unclean_sessions(self, *, offset: int = 0, limit: int = 100) -> Any:
+            del offset, limit
+            raise OSError("sessions.db is locked")
+
+    registry = SessionRegistry()
+    with caplog.at_level("WARNING", logger="headless_re_mcp.core.session"):
+        restored = hydrate_persisted_sessions(registry, _Broken())
+
+    assert restored == 0
+    assert registry.list() == []
+    assert any("session hydration failed" in record.message for record in caplog.records)
+    assert any("sessions.db is locked" in str(record.exc_info) for record in caplog.records)

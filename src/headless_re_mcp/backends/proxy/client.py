@@ -175,7 +175,12 @@ def _encoded_len(value: object) -> int:
         return _MAX_STORED_BODY + 1
 
 
-def _headers_len(part: Any) -> int:
+def _headers_len(part: Any) -> int | None:
+    """Encoded header size, or None when it cannot be measured.
+
+    None is not zero: a flow whose headers cannot be sized used to be accounted
+    as body-only and slipped past the retention budget.
+    """
     headers = getattr(part, "headers", None)
     if headers is None:
         return 0
@@ -191,10 +196,11 @@ def _headers_len(part: Any) -> int:
                 break
         return total
     except Exception:  # noqa: BLE001
-        return 0
+        return None
 
 
-def _flow_stored_bytes(flow: Any) -> int:
+def _flow_stored_bytes(flow: Any) -> tuple[int, bool]:
+    """Stored size of a flow, and whether every part could be measured."""
     request = getattr(flow, "request", None)
     response = getattr(flow, "response", None)
     total = _content_len(request) + _content_len(response)
@@ -204,7 +210,10 @@ def _flow_stored_bytes(flow: Any) -> int:
         getattr(request, "host", ""),
     ):
         total += _encoded_len(value)
-    return total + _headers_len(request) + _headers_len(response)
+    request_headers = _headers_len(request)
+    response_headers = _headers_len(response)
+    known = request_headers is not None and response_headers is not None
+    return total + (request_headers or 0) + (response_headers or 0), known
 
 
 def _bounded_metadata(value: object, max_bytes: int) -> tuple[str, bool]:
@@ -349,8 +358,10 @@ class _FlowRecorder:
     def _record(self, flow: Any, *, error_msg: str | None = None) -> None:
         req = getattr(flow, "request", None)
         resp = getattr(flow, "response", None)
-        stored_bytes = _flow_stored_bytes(flow)
-        omitted = stored_bytes > _MAX_STORED_BODY
+        stored_bytes, size_known = _flow_stored_bytes(flow)
+        # An unmeasured flow is treated as too large to retain: keeping it on a
+        # guess is how the budget got bypassed.
+        omitted = not size_known or stored_bytes > _MAX_STORED_BODY
         method, method_truncated = _bounded_metadata(
             getattr(req, "method", ""), _MAX_METADATA_BYTES
         )
@@ -403,6 +414,8 @@ class _FlowRecorder:
             }
             if omitted:
                 entry["body_omitted"] = True
+            if not size_known:
+                entry["size_known"] = False
             if error_msg is not None:
                 entry["error"] = True
                 entry["error_msg"] = error_text

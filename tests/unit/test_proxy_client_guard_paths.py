@@ -254,10 +254,10 @@ def test_encoded_len_returns_over_cap_when_str_raises() -> None:
     assert _encoded_len(_BadStr()) == proxy_client._MAX_STORED_BODY + 1
 
 
-def test_headers_len_is_zero_when_items_raises() -> None:
+def test_headers_len_is_unknown_when_items_raises() -> None:
     """Header iteration failing (non-TypeError) counts as zero header bytes."""
     part = SimpleNamespace(headers=_Headers(items_error=RuntimeError("boom")))
-    assert _headers_len(part) == 0
+    assert _headers_len(part) is None
 
 
 def test_raw_body_of_none_is_empty() -> None:

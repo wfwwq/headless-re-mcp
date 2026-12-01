@@ -256,6 +256,10 @@ def test_permissions_falls_back_when_requested_is_unsupported(
     payload = client.permissions(tmp_path / "app.apk")
 
     assert payload["requested_permissions"] == payload["permissions"]
+    # The fallback repeats the declared list; saying so is the difference
+    # between "the app requests these" and "this parser cannot tell".
+    assert payload["requested_permissions_known"] is False
+    assert "repeats the declared list" in payload["note"]
     assert payload["count"] == 2
 
 
@@ -286,8 +290,14 @@ def test_certificates_tolerate_missing_signatures_and_odd_certs(
     payload = client.certificates(tmp_path / "app.apk")
 
     assert payload["signature_files"] == []
-    assert payload["v1_signed"] is False
-    assert len(payload["certificates"]) == 1  # the exploding cert was skipped
+    # An unreadable v1 block is not proof of an unsigned APK, and the dropped
+    # certificate has to be countable or the list looks complete.
+    assert payload["v1_signed"] is None
+    assert payload["v1_signed_known"] is False
+    assert "v1_signed is unknown" in payload["note"]
+    assert payload["skipped_certificates"] == 1
+    assert payload["partial"] is True
+    assert len(payload["certificates"]) == 1
     assert payload["certificates"][0]["subject"] == "CN=Good"
 
 

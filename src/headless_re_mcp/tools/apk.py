@@ -45,9 +45,12 @@ def build_apk_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
     def apk_permissions(session_id: str) -> dict[str, Any]:
         """List declared and requested permissions.
 
-        Answers with permissions, requested_permissions, count, and has_more
-        so a list that filled the cap is not read as every permission. There
-        is no declared or requested field.
+        Answers with permissions, requested_permissions,
+        requested_permissions_known, count, and has_more so a list that filled
+        the cap is not read as every permission. When
+        requested_permissions_known is false the requested list repeats the
+        declared one and a note explains why. There is no declared or
+        requested field.
         """
         return _dump(analysis.apk_permissions(session_id))
 
@@ -56,8 +59,12 @@ def build_apk_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
         """List signing certificates and v1 signature files.
 
         Answers with certificates (subject, issuer, serial, sha256),
-        signature_files, v1_signed, and has_more so a list that filled the
-        cap is not read as every signer. There is no certs or signatures field.
+        signature_files, v1_signed, v1_signed_known, skipped_certificates, and
+        has_more so a list that filled the cap is not read as every signer.
+        v1_signed is null and v1_signed_known false when the signature names
+        could not be read; skipped_certificates counts entries that failed to
+        convert and partial marks such a list. There is no certs or signatures
+        field.
         """
         return _dump(analysis.apk_certificates(session_id))
 

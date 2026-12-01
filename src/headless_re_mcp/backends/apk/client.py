@@ -235,26 +235,41 @@ class ApkClient:
     def permissions(self, path: Path) -> JsonObject:
         apk = self._apk(path)
         declared, declared_more = _cap_names(apk.get_permissions(), _MAX_PERMISSIONS)
+        requested_known = True
         try:
             requested, requested_more = _cap_names(
                 apk.get_requested_permissions(), _MAX_PERMISSIONS
             )
         except Exception:  # noqa: BLE001 - older androguard lacks this
+            # Declared and requested are different questions: a manifest can
+            # declare a permission the app never requests. Repeating the
+            # declared list as if it were the answer hid that this androguard
+            # cannot tell them apart, so the flag says so.
             requested, requested_more = declared, declared_more
-        return {
+            requested_known = False
+        payload: JsonObject = {
             "permissions": declared,
             "requested_permissions": requested,
+            "requested_permissions_known": requested_known,
             "count": len(declared),
             "has_more": declared_more or requested_more,
         }
+        if not requested_known:
+            payload["note"] = (
+                "get_requested_permissions is unavailable in this androguard; "
+                "requested_permissions repeats the declared list"
+            )
+        return payload
 
     def certificates(self, path: Path) -> JsonObject:
         apk = self._apk(path)
         items: list[JsonObject] = []
+        v1_known = True
         try:
             names = apk.get_signature_names()
-        except Exception:  # noqa: BLE001
+        except Exception:  # noqa: BLE001 - an unreadable META-INF is not "unsigned"
             names = []
+            v1_known = False
         sig_files: list[str] = []
         files_more = False
         for name in names or []:
@@ -263,6 +278,7 @@ class ApkClient:
                 break
             sig_files.append(str(name))
         certs_more = False
+        skipped = 0
         for cert in apk.get_certificates():
             if len(items) >= _MAX_CERTIFICATES:
                 certs_more = True
@@ -279,13 +295,26 @@ class ApkClient:
                     }
                 )
             except Exception:  # noqa: BLE001 - certificate objects vary by version
+                # A dropped entry used to leave no trace, so a partial list
+                # looked exactly like a complete one.
+                skipped += 1
                 continue
-        return {
+        payload: JsonObject = {
             "signature_files": sig_files,
             "certificates": items,
-            "v1_signed": bool(names),
-            "has_more": certs_more or files_more,
+            "v1_signed": bool(names) if v1_known else None,
+            "v1_signed_known": v1_known,
+            "skipped_certificates": skipped,
+            "has_more": certs_more or files_more or skipped > 0,
         }
+        if not v1_known:
+            payload["note"] = (
+                "get_signature_names failed; v1_signed is unknown, not false"
+            )
+        if skipped:
+            payload["partial"] = True
+            payload.setdefault("note", "certificates that failed to convert were skipped")
+        return payload
 
     def components(self, path: Path) -> JsonObject:
         apk = self._apk(path)

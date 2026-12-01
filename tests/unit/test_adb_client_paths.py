@@ -184,9 +184,10 @@ def test_frida_server_visible_none_when_the_probe_fails() -> None:
     assert _frida_server_visible(dev) is None
 
 
-def test_bind_open_transport_returns_the_device_without_the_method() -> None:
+def test_bind_open_transport_reports_a_device_without_the_method() -> None:
     dev = object()
-    assert _bind_open_transport(dev, 5.0) is dev
+    # False is the contract: the caller now knows adbutils' 600s default stands.
+    assert _bind_open_transport(dev, 5.0) is False
 
 
 def test_bind_open_transport_falls_back_through_older_signatures() -> None:
@@ -201,7 +202,7 @@ def test_bind_open_transport_falls_back_through_older_signatures() -> None:
             return "transport"
 
     dev = _OldTransport()
-    _bind_open_transport(dev, 9.0)
+    assert _bind_open_transport(dev, 9.0) is True
     # The binder replaced the instance method with a zero-arg closure.
     assert dev.open_transport() == "transport"  # type: ignore[call-arg]
     assert dev.got is None
@@ -218,7 +219,7 @@ def test_bind_open_transport_survives_an_unassignable_method() -> None:
             super().__setattr__(name, value)
 
     dev = _Frozen()
-    assert _bind_open_transport(dev, 5.0) is dev
+    assert _bind_open_transport(dev, 5.0) is False
 
 
 def test_file_mode_size_reads_attributes_then_tuples() -> None:
@@ -869,7 +870,12 @@ def test_ensure_frida_server_rejects_a_bad_remote_path() -> None:
 def test_ensure_frida_server_is_a_no_op_when_already_running() -> None:
     dev = _FridaDev({("ps", "-A"): "root 1 frida-server -l 127.0.0.1:27042"})
     payload = _backend_with_dev(dev).ensure_frida_server("emulator-5554")
-    assert payload == {"running": True, "pushed": False, "port": 27042}
+    assert payload == {
+        "running": True,
+        "pushed": False,
+        "port": 27042,
+        "state_known": True,
+    }
 
 
 def test_ensure_frida_server_rejects_a_missing_binary(tmp_path: Path) -> None:
@@ -984,5 +990,79 @@ def test_forward_records_a_successful_slot() -> None:
     dev = _ForwardDev()
     backend = _backend_with_dev(dev)
     payload = backend.forward("emulator-5554", "tcp:5000", "tcp:6000")
-    assert payload == {"local": "tcp:5000", "remote": "tcp:6000"}
+    assert payload == {"local": "tcp:5000", "remote": "tcp:6000", "timeout_bound": True}
     assert backend._forwards == [("emulator-5554", "tcp:5000")]
+
+
+def test_ensure_frida_server_starts_nothing_when_the_probe_fails() -> None:
+    """An unknown state must not be treated as "not running"."""
+
+    class _ProbeFails(_FridaDev):
+        def shell(self, args: Any, timeout: float | None = None) -> str:
+            tokens = args if isinstance(args, list) else str(args).split()
+            if tokens[:1] == ["ps"]:
+                raise RuntimeError("adb: device offline")
+            if isinstance(args, str) and "su -c" in args:
+                raise AssertionError("nothing may be launched while visibility is unknown")
+            return super().shell(args, timeout)
+
+    payload = _backend_with_dev(_ProbeFails({})).ensure_frida_server("emulator-5554")
+
+    assert payload["running"] is None
+    assert payload["state_known"] is False
+    assert payload["pushed"] is False
+    assert "unknown" in payload["note"]
+
+
+def test_ensure_frida_server_reports_unknown_when_the_post_launch_probe_fails() -> None:
+    state = {"launched": False}
+
+    class _Flaky(_FridaDev):
+        def shell(self, args: Any, timeout: float | None = None) -> str:
+            tokens = args if isinstance(args, list) else str(args).split()
+            if isinstance(args, str) and "su -c" in args:
+                state["launched"] = True
+                return ""
+            if tokens[:1] == ["ps"]:
+                if state["launched"]:
+                    raise RuntimeError("adb died after the launch")
+                return ""
+            return super().shell(args, timeout)
+
+    payload = _backend_with_dev(_Flaky({})).ensure_frida_server("emulator-5554")
+
+    assert state["launched"] is True
+    assert payload["running"] is None
+    assert payload["state_known"] is False
+    assert "unknown" in payload["note"]
+
+
+def test_forward_reports_an_unbound_transport_timeout() -> None:
+    backend = _backend_with_dev(_ForwardDev())
+    backend._transport_unbounded = True
+
+    payload = backend.forward("emulator-5554", "tcp:5000", "tcp:6000")
+
+    assert payload["timeout_bound"] is False
+
+
+def test_device_records_when_adbutils_keeps_its_own_timeout() -> None:
+    class _Frozen:
+        def open_transport(self, command: Any = None, timeout: float | None = None) -> str:
+            return "t"
+
+        def __setattr__(self, name: str, value: Any) -> None:
+            if name == "open_transport":
+                raise AttributeError("read only")
+            super().__setattr__(name, value)
+
+    class _Client:
+        def device(self, serial: str) -> Any:
+            return _Frozen()
+
+    backend = AdbBackend()
+    backend._client = lambda socket_timeout=None: _Client()  # type: ignore[method-assign]
+
+    backend._device("emulator-5554")
+
+    assert backend._transport_unbounded is True

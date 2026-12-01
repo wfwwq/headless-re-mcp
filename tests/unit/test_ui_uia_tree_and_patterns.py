@@ -215,6 +215,10 @@ def test_tree_walk_survives_a_children_query_crash(
     tree = uia.build_uia_tree(5, ALLOWED)
 
     assert tree["count"] == 1 and tree["nodes"][0]["children"] == []
+    # Empty is not the same answer as unknown: the node says the query failed.
+    assert tree["partial"] is True
+    assert tree["nodes"][0]["children_known"] is False
+    assert "COM died" in tree["nodes"][0]["children_error"]
 
 
 def test_a_root_whose_pid_flips_after_binding_yields_an_empty_tree(
@@ -363,3 +367,63 @@ def test_set_value_failure_of_both_attempts_is_a_backend_error(
         uia.set_value_uia(5, "text", ALLOWED)
 
     assert refused.value.code == "backend_error"
+
+
+def test_set_value_uses_the_edit_text_helper_when_setvalue_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The old fallback re-ran the same SetValue, which cannot succeed twice."""
+
+    class _Stubborn:
+        ProcessId = 100
+        NativeWindowHandle = 5
+        Name = "Edit"
+        AutomationId = "edit-1"
+        ClassName = "Edit"
+        ControlTypeName = "EditControl"
+        BoundingRectangle = SimpleNamespace(left=0, top=0, right=1, bottom=1)
+
+        def __init__(self) -> None:
+            self.calls = 0
+            self.edit_text: list[str] = []
+
+        def GetChildren(self) -> list[Any]:
+            return []
+
+        def GetValuePattern(self) -> Any:
+            self.calls += 1
+            return SimpleNamespace(SetValue=self._refuse)
+
+        def _refuse(self, text: str) -> None:
+            raise RuntimeError("read only")
+
+        def set_edit_text(self, text: str) -> None:
+            self.edit_text.append(text)
+
+    control = _Stubborn()
+    _pin(monkeypatch, controls={5: control})
+
+    envelope = uia.set_value_uia(5, "fallback", ALLOWED)
+
+    assert envelope["backend"] == "uia_set_edit_text"
+    assert control.edit_text == ["fallback"]
+    assert control.calls == 1, "the failing pattern must not be queried twice"
+
+
+def test_set_value_failure_without_a_second_setter_still_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _ReadOnly(_Control):
+        def GetValuePattern(self) -> Any:
+            return SimpleNamespace(SetValue=self._refuse)
+
+        @staticmethod
+        def _refuse(text: str) -> None:
+            raise RuntimeError("read only")
+
+    _pin(monkeypatch, controls={5: _ReadOnly()})
+
+    with pytest.raises(UiPidBoundaryError) as refused:
+        uia.set_value_uia(5, "text", ALLOWED)
+    assert refused.value.code == "backend_error"
+    assert "read only" in str(refused.value.details)

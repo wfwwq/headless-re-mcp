@@ -10,6 +10,7 @@ package name or serial can never smuggle extra arguments.
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import stat
@@ -22,6 +23,8 @@ from typing import Any
 from headless_re_mcp.core.limits import UNREGISTERED_CAPTURE_MAX_BYTES, capped_file_size
 
 JsonObject = dict[str, Any]
+
+_LOGGER = logging.getLogger(__name__)
 
 # A serial is either an emulator/host:port endpoint or a device id. Both are
 # constrained so nothing that reaches a shell command can carry metacharacters.
@@ -217,17 +220,21 @@ def _frida_server_visible(dev: Any) -> bool | None:
         return None
 
 
-def _bind_open_transport(dev: Any, timeout: float) -> Any:
+def _bind_open_transport(dev: Any, timeout: float) -> bool:
     """Replace adbutils' 600s transport default with a real hang ceiling.
 
     ``get_state`` / ``forward`` / ``install`` go through ``open_transport``
     and do not accept a timeout argument, so ``_call(..., timeout=)`` hits
     TypeError and falls through to a ten-minute wait. Bound methods on this
     instance keep their own default; only the default changes.
+
+    Returns whether the rebinding took. A device object that rejects the
+    attribute used to be returned silently, so the caller believed it had a
+    ceiling it never had.
     """
     original = getattr(dev, "open_transport", None)
     if not callable(original):
-        return dev
+        return False
 
     def open_transport(command: Any = None, timeout: float | None = timeout) -> Any:
         try:
@@ -240,9 +247,9 @@ def _bind_open_transport(dev: Any, timeout: float) -> Any:
 
     try:
         dev.open_transport = open_transport
-    except Exception:  # noqa: BLE001
-        return dev
-    return dev
+    except Exception:  # noqa: BLE001 - some wrappers are immutable
+        return False
+    return True
 
 
 def _device_info_row(info: Any) -> JsonObject:
@@ -354,6 +361,10 @@ class AdbBackend:
         self._available = False
         self._adb_path = adb_path
         self._forward_lock = threading.Lock()
+        # False once adbutils' device object refuses the open_transport
+        # rebinding: install/forward/get_state then run under adbutils' own
+        # 600s default instead of our ceiling.
+        self._transport_unbounded = False
         # (serial, local) pairs this process created. adb keeps forwards until
         # they are removed or the adb server dies, so close_all has to know.
         self._forwards: list[tuple[str, str]] = []
@@ -407,7 +418,14 @@ class AdbBackend:
                     "timeout", f"adb timed out after {_ADB_TRANSPORT_TIMEOUT_S:g}s"
                 ) from exc
             raise AdbError("not_found", f"device unavailable: {exc}", serial=serial) from exc
-        return _bind_open_transport(dev, _ADB_TRANSPORT_TIMEOUT_S)
+        bounded = _bind_open_transport(dev, _ADB_TRANSPORT_TIMEOUT_S)
+        self._transport_unbounded = not bounded
+        if not bounded:
+            _LOGGER.warning(
+                "adbutils open_transport could not be rebound; install and "
+                "forward fall back to adbutils' 600s default timeout"
+            )
+        return dev
 
     def list_devices(self) -> JsonObject:
         client = self._client(socket_timeout=_ADB_PROBE_TIMEOUT_S)
@@ -471,6 +489,7 @@ class AdbBackend:
                 "abi": _device_shell(
                     dev, "getprop ro.product.cpu.abi", timeout=_ADB_PROBE_TIMEOUT_S
                 ).strip(),
+                "timeout_bound": not self._transport_unbounded,
             }
         except AdbError:
             raise
@@ -557,6 +576,7 @@ class AdbBackend:
                 "installed": None,
                 "path": str(path),
                 "serial": _check_serial(serial),
+                "timeout_bound": not self._transport_unbounded,
                 "note": "install returned; package name not readable from the APK",
             }
         try:
@@ -567,6 +587,7 @@ class AdbBackend:
                 "package": pkg,
                 "path": str(path),
                 "serial": _check_serial(serial),
+                "timeout_bound": not self._transport_unbounded,
                 "note": f"install returned; could not verify ({exc})",
             }
         result: JsonObject = {
@@ -574,6 +595,7 @@ class AdbBackend:
             "package": pkg,
             "path": str(path),
             "serial": _check_serial(serial),
+            "timeout_bound": not self._transport_unbounded,
         }
         if on_device is None:
             result["note"] = "install returned; package is not visible to pm path"
@@ -834,8 +856,22 @@ class AdbBackend:
         if not _BIND_HOST_RE.match(bind_host or ""):
             raise AdbError("invalid_params", "invalid bind_host", bind_host=bind_host)
         visible = _frida_server_visible(dev)
-        if visible:
-            return {"running": True, "pushed": False, "port": port}
+        if visible is True:
+            return {"running": True, "pushed": False, "port": port, "state_known": True}
+        if visible is None:
+            # The ps probe failed, so "not running" was never established.
+            # Starting another frida-server on a device that already has one
+            # leaves two fighting for the port.
+            return {
+                "running": None,
+                "state_known": False,
+                "pushed": False,
+                "port": port,
+                "note": (
+                    "adb ps probe failed; frida-server state is unknown, so "
+                    "nothing was pushed or started"
+                ),
+            }
         pushed = False
         if server_binary:
             path = Path(server_binary).expanduser()
@@ -857,20 +893,31 @@ class AdbBackend:
                 timeout=8.0,
             )
         except Exception as exc:  # noqa: BLE001 - a timeout here often means it launched
+            visible = _frida_server_visible(dev)
             return {
-                "running": _frida_server_visible(dev),
+                "running": visible,
+                "state_known": visible is not None,
                 "pushed": pushed,
                 "port": port,
                 "note": f"launch attempted; verify manually ({exc})",
             }
         visible = _frida_server_visible(dev)
-        if visible:
-            return {"running": True, "pushed": pushed, "port": port}
+        if visible is True:
+            return {"running": True, "pushed": pushed, "port": port, "state_known": True}
+        if visible is False:
+            return {
+                "running": False,
+                "state_known": True,
+                "pushed": pushed,
+                "port": port,
+                "note": "launch command returned; frida-server not visible in ps",
+            }
         return {
-            "running": visible,
+            "running": None,
+            "state_known": False,
             "pushed": pushed,
             "port": port,
-            "note": "launch command returned; frida-server not visible in ps",
+            "note": "launch command returned; the ps probe failed, so visibility is unknown",
         }
 
     def forward(self, serial: str, local: str, remote: str) -> JsonObject:
@@ -907,7 +954,11 @@ class AdbBackend:
                     if key in self._forwards:
                         self._forwards.remove(key)
             raise AdbError("backend_error", f"forward failed: {exc}") from exc
-        return {"local": local, "remote": remote}
+        return {
+            "local": local,
+            "remote": remote,
+            "timeout_bound": not self._transport_unbounded,
+        }
 
     def release_forwards(self) -> JsonObject:
         """Drop every forward this process created.

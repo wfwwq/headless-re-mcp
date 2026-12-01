@@ -54,6 +54,7 @@ def test_apk_permissions_names_permissions_not_declared() -> None:
     assert len(payload["permissions"]) == 256
     assert payload["has_more"] is True
     assert payload["requested_permissions"] == ["R"]
+    assert payload["requested_permissions_known"] is True
     doc = _tool_docstring("apk.permissions")
     assert "Answers with permissions" in doc
     assert "requested_permissions" in doc

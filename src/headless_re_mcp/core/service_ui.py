@@ -202,8 +202,18 @@ def _ui_finalize_windows(
                 from headless_re_mcp.core.process_tree import probe_child_window_candidates
 
                 children = probe_child_window_candidates(debuggee_pid, list_windows_fn=None)
-            except Exception:
+            except Exception as exc:  # noqa: BLE001 - the probe is best-effort
+                # "The probe failed" and "the child has no windows" are
+                # different answers; a caller that cannot tell stops looking.
                 children = []
+                payload["child_probe_failed"] = True
+                payload["child_probe_error"] = str(exc) or type(exc).__name__
+                payload["hint"] = "child_window_probe_failed"
+                payload["suggestion"] = (
+                    "The child-window probe failed, so this empty list is not "
+                    "proof the debuggee has no windows. Use "
+                    "ui.virtual_desktop.snapshot or retry the probe."
+                )
             if children:
                 payload["hint"] = "windows_on_child_pids"
                 payload["child_candidates"] = children

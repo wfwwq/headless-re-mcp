@@ -601,14 +601,16 @@ def test_frida_server_ensure_description_names_running_not_ok() -> None:
     )
     start = source.index("def ensure_frida_server")
     chunk = source[start : source.index("\n    def forward(", start)]
-    returned = chunk[chunk.index("if visible:") :]
+    returned = chunk[chunk.index("visible = _frida_server_visible(dev)") :]
     assert '"running"' in returned
+    assert '"state_known"' in returned
     assert '"pushed"' in returned
     assert '"port"' in returned
     assert '"ok"' not in returned
     assert '"started"' not in returned
     described = _tool_docstring("frida.server.ensure")
     assert "Answers with running" in described
+    assert "state_known" in described
     assert "pushed" in described
     assert "no ok field" in described
 

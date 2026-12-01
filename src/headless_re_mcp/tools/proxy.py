@@ -62,7 +62,10 @@ def build_proxy_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
         response_size), count, total, offset, has_more, and dropped.
         response_size is the decoded response body length in bytes (0 when the
         response had no body). body_omitted is set on a row whose
-        request/response body was over the retain cap. A flow mitmproxy could
+        request/response body was over the retain cap, and size_known=false
+        marks a row whose headers could not be measured -- such a flow is not
+        retained, because an unmeasured body cannot be counted against the
+        budget. A flow mitmproxy could
         not complete (TLS refused, upstream unreachable, connection reset) is
         captured too, carrying error=true and error_msg with a null status;
         such flows were previously dropped entirely. A completed flow always

@@ -262,10 +262,11 @@ def test_permissions_falls_back_when_requested_permissions_is_unavailable(
     payload = _client_with_apk(Apk()).permissions(tmp_path / "app.apk")
     assert payload["permissions"] == ["android.permission.INTERNET"]
     assert payload["requested_permissions"] == ["android.permission.INTERNET"]
+    assert payload["requested_permissions_known"] is False
 
 
 def test_certificates_when_the_signing_block_will_not_enumerate(tmp_path: Path) -> None:
-    """get_signature_names raising means no v1 signature, not a crash."""
+    """An unreadable signing block is unknown, not "unsigned"."""
 
     class Apk:
         def get_signature_names(self) -> Any:
@@ -277,7 +278,8 @@ def test_certificates_when_the_signing_block_will_not_enumerate(tmp_path: Path) 
     payload = _client_with_apk(Apk()).certificates(tmp_path / "app.apk")
     assert payload["signature_files"] == []
     assert payload["certificates"] == []
-    assert payload["v1_signed"] is False
+    assert payload["v1_signed"] is None
+    assert payload["v1_signed_known"] is False
     assert payload["has_more"] is False
 
 

@@ -330,6 +330,11 @@ def test_finalize_windows_tolerates_a_failing_child_probe(
     monkeypatch.setattr(process_tree, "probe_child_window_candidates", boom)
     payload = _ui_finalize_windows({"windows": []}, {"allowed": frozenset({7}), "debuggee_pid": 7})
     assert "child_candidates" not in payload
+    # An empty list caused by a failed probe is not "no windows": say so.
+    assert payload["child_probe_failed"] is True
+    assert payload["child_probe_error"] == "probe blew up"
+    assert payload["hint"] == "child_window_probe_failed"
+    assert "not proof" in payload["suggestion"]
 
 
 def test_finalize_windows_hidden_desktop_hint(

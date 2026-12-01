@@ -53,8 +53,11 @@ def build_device_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
     def device_info(serial: str) -> dict[str, Any]:
         """Return model, SDK, release, and ABI for one device serial.
 
-        Answers with serial, state, model, device, sdk, release and abi.
-        There is no SDK, ABI, android_version or version field.
+        Answers with serial, state, model, device, sdk, release, abi and
+        timeout_bound. timeout_bound is false when adbutils' device object
+        refused the open_transport rebinding, which means its own 600s default
+        applies to install/forward. There is no SDK, ABI, android_version or
+        version field.
         """
         return _dump(analysis.device_info(serial))
 
@@ -96,8 +99,10 @@ def build_device_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
         """Install a local APK onto the device (reinstall keeps data).
 
         Answers with installed (true/false, or null when it could not be
-        verified), path and serial, plus package when the APK's id was
-        readable. A return from adb is not by itself a successful install.
+        verified), path, serial and timeout_bound, plus package when the APK's
+        id was readable. timeout_bound is false when the adb transport kept
+        adbutils' 600s default instead of this process's ceiling. A return from
+        adb is not by itself a successful install.
         """
         return _dump(analysis.device_install(serial, apk_path, reinstall=reinstall))
 
@@ -185,8 +190,11 @@ def build_device_tools(analysis: AnalysisService) -> tuple[BoundTool, ...]:
     def device_forward(serial: str, local: str, remote: str) -> dict[str, Any]:
         """Set an adb forward (e.g. tcp:27042 -> tcp:27042 for frida-server).
 
-        Answers with local and remote. Forwards stay on the adb server until
-        close_all; this process will refuse a new one once the table is full.
+        Answers with local, remote and timeout_bound. timeout_bound is false
+        when the adb transport could not be rebound to this process's timeout,
+        so the call ran under adbutils' 600s default. Forwards stay on the adb
+        server until close_all; this process will refuse a new one once the
+        table is full.
         """
         return _dump(analysis.device_forward(serial, local, remote))
 

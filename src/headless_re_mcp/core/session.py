@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import zipfile
 from collections import deque
 from collections.abc import Iterable, Mapping
@@ -17,6 +18,8 @@ from headless_re_mcp.core.models import (
     SessionState,
     TargetKind,
 )
+
+_LOGGER = logging.getLogger(__name__)
 
 _ALLOWED_TRANSITIONS: dict[SessionState, frozenset[SessionState]] = {
     SessionState.CREATED: frozenset(
@@ -260,7 +263,14 @@ def hydrate_persisted_sessions(
     window = max(1, min(int(limit), 1000))
     try:
         rows, _total = source.list_unclean_sessions(offset=0, limit=window)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 - a broken store must not stop startup
+        # Returning 0 silently made a restart look like "nothing to restore":
+        # every thread's session vanished with no trace in the log.
+        _LOGGER.warning(
+            "session hydration failed; persisted sessions will not be restored: %s",
+            exc,
+            exc_info=True,
+        )
         return 0
     restored = 0
     for row in rows:

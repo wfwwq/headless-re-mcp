@@ -50,7 +50,7 @@ def test_device_info_names_sdk_and_abi_not_android_version() -> None:
     """The catalog said SDK and ABI; those are not field names.
 
     Measured against AdbBackend.info: serial, state, model, device, sdk,
-    release, abi. There is no SDK, ABI, android_version or version field.
+    release, abi, timeout_bound. There is no SDK, ABI, android_version or version field.
     Looking for android_version after a successful call reads as a device
     with no OS version.
     """
@@ -66,6 +66,7 @@ def test_device_info_names_sdk_and_abi_not_android_version() -> None:
         "sdk": "34",
         "release": "14",
         "abi": "arm64-v8a",
+        "timeout_bound": True,
     }
     assert "SDK" not in payload
     assert "ABI" not in payload

@@ -63,7 +63,11 @@ def test_a_successful_forward_tracks_exactly_one_slot() -> None:
     dev = _ForwardDev()
     backend = _backend_returning(dev)
     result = backend.forward("emulator-5554", "tcp:5000", "tcp:27042")
-    assert result == {"local": "tcp:5000", "remote": "tcp:27042"}
+    assert result == {
+        "local": "tcp:5000",
+        "remote": "tcp:27042",
+        "timeout_bound": True,
+    }
     assert backend._forwards == [("emulator-5554", "tcp:5000")]
     assert dev.forwarded == [("tcp:5000", "tcp:27042")]
 

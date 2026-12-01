@@ -5,6 +5,18 @@ until 1.0 the tool surface may still change between minor versions.
 
 ## [Unreleased]
 
+### 未知状态不再冒充确定值（错误边界审查十项）
+
+审查里「把未知当确定值」的十处全部改掉：frida-server 的 ps 探针失败不再当成「没在
+运行」（`running=null` / `state_known=false`，且不会重复启动）；adb 无法接管
+`open_transport` 时 `device.info`/`install`/`forward` 报 `timeout_bound=false`；
+`apk.permissions` 的 declared→requested 回退、`apk.certificates` 的签名块读失败与
+证书转换失败分别有 `requested_permissions_known`、`v1_signed_known`、
+`skipped_certificates`/`partial`；代理 flow 头无法计量时 `size_known=false` 且不保留
+body；UIA 树节点带 `children_known`、树带 `partial`；`ui.text.set` 的假回退改成真正的
+`set_edit_text`；会话恢复失败写告警日志；子窗口探针失败有 `child_probe_failed`。
+细节见 [docs/error-boundary-review-2026-11.md](docs/error-boundary-review-2026-11.md)。
+
 ### 工作台重构（界面层，无工具面变化）
 
 - **分层**：571 行的 `useWorkbench` 拆成会话、对话、审批、工作方向四个 hook，
